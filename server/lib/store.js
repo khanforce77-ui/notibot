@@ -1,0 +1,53 @@
+// Upstash Redis (REST) wrapper. Only needs two env vars:
+//   UPSTASH_REDIS_REST_URL
+//   UPSTASH_REDIS_REST_TOKEN
+// Both are shown on the Upstash database page ("REST API" section),
+// or injected automatically if you add Upstash via the Vercel Marketplace.
+
+const URL = process.env.UPSTASH_REDIS_REST_URL;
+const TOKEN = process.env.UPSTASH_REDIS_REST_TOKEN;
+
+function assertConfig() {
+  if (!URL || !TOKEN) {
+    throw new Error(
+      'Storage not configured: set UPSTASH_REDIS_REST_URL and UPSTASH_REDIS_REST_TOKEN'
+    );
+  }
+}
+
+// Run one Redis command, e.g. cmd("SADD", key, value).
+async function run(...cmd) {
+  assertConfig();
+  const res = await fetch(URL, {
+    method: 'POST',
+    headers: {
+      Authorization: `Bearer ${TOKEN}`,
+      'Content-Type': 'application/json',
+    },
+    body: JSON.stringify(cmd),
+  });
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok || data.error) {
+    throw new Error('Redis error: ' + (data.error || res.status));
+  }
+  return data.result;
+}
+
+const PREFIX = 'pair:';
+const TTL_SECONDS = 60 * 60 * 24 * 30; // 30 days; refreshed on every register
+
+// A pairing code maps to a SET of receiver device tokens (supports >1 receiver).
+export async function addReceiver(code, fcmToken) {
+  const key = PREFIX + code;
+  await run('SADD', key, fcmToken);
+  await run('EXPIRE', key, TTL_SECONDS);
+}
+
+export async function removeReceiver(code, fcmToken) {
+  await run('SREM', PREFIX + code, fcmToken);
+}
+
+export async function getReceivers(code) {
+  const members = await run('SMEMBERS', PREFIX + code);
+  return Array.isArray(members) ? members : [];
+}

@@ -12,6 +12,35 @@ user's own Telegram bot via the Telegram Bot API.
 - Every notification (app name + title + text + time) is sent to that chat.
 - Optional per-app filter (match on package name substring).
 
+## Pairing mode (phone-to-phone, no Telegram)
+
+As an alternative to Telegram, NotiBot can forward notifications straight to
+**another phone** running NotiBot, via a tiny relay backend and Firebase Cloud
+Messaging (FCM). The receiver needs only the app and a pairing code.
+
+```
+Sender phone  ──▶  Relay (Vercel)  ──▶  FCM  ──▶  Receiver phone
+```
+
+- **Sender**: set the relay URL + pairing code, pick "Use as SENDER". Each
+  notification is POSTed to `/api/send`.
+- **Receiver**: enter the same relay URL + code, pick "Use as RECEIVER". The app
+  registers its FCM token via `/api/register` and shows pushes as notifications.
+- Telegram and pairing can be used together or separately.
+
+The backend lives in [`server/`](server/) — deploy it to Vercel (free). It needs
+a Firebase service account and a free Upstash Redis; see `server/README.md`.
+
+Client classes: `Relay.java` (calls the backend), `FcmService.java` (receives
+pushes). Config keys are in `Prefs.java`.
+
+### Firebase (required to build with FCM)
+
+The `com.google.gms.google-services` plugin needs `app/google-services.json` at
+build time. Create a free Firebase project (Spark plan, no card), add an Android
+app with package `com.notibot.app`, download `google-services.json`, and place it
+at `app/google-services.json`. A template is in `app/google-services.json.example`.
+
 ## Monetization
 
 - **10 free notifications**, then a plan is required to keep forwarding.

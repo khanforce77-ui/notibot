@@ -106,7 +106,23 @@ public class NotiListenerService extends NotificationListenerService {
         msg.append("\u23F1 ").append(time.format(new Date(now)));
 
         final String payload = msg.toString();
-        exec.submit(() -> Telegram.sendMessage(token, chat, payload));
+
+        // Output 1 — Telegram bot (if configured).
+        if (!token.isEmpty() && !chat.isEmpty()) {
+            exec.submit(() -> Telegram.sendMessage(token, chat, payload));
+        }
+
+        // Output 2 — pairing relay (if this phone is a sender).
+        if (Prefs.isSender(this)) {
+            final String url = Prefs.relayUrl(this);
+            final String code = Prefs.pairCode(this);
+            final String secret = Prefs.appSecret(this);
+            final String fApp = appName, fT = t, fB = b;
+            if (!url.isEmpty() && !code.isEmpty()) {
+                exec.submit(() -> Relay.send(url, secret, code, fApp, fT, fB));
+            }
+        }
+
         if (!premium) Entitlement.incCount(this);
     }
 

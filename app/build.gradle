@@ -1,5 +1,7 @@
 plugins {
     id 'com.android.application'
+    // FCM. This plugin reads app/google-services.json; the build fails without it.
+    id 'com.google.gms.google-services'
 }
 
 android {
@@ -28,4 +30,8 @@ android {
 
 dependencies {
     implementation 'com.android.billingclient:billing:7.1.1'
+
+    // Firebase Cloud Messaging (receive pushes on the paired phone).
+    implementation platform('com.google.firebase:firebase-bom:33.7.0')
+    implementation 'com.google.firebase:firebase-messaging'
 }

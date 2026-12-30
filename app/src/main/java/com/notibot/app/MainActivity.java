@@ -1,13 +1,16 @@
 package com.notibot.app;
 
+import android.Manifest;
 import android.app.Activity;
 import android.app.AlertDialog;
 import android.content.Intent;
 import android.content.SharedPreferences;
+import android.content.pm.PackageManager;
 import android.graphics.Color;
 import android.graphics.Typeface;
 import android.graphics.drawable.GradientDrawable;
 import android.net.Uri;
+import android.os.Build;
 import android.os.Bundle;
 import android.provider.Settings;
 import android.text.InputType;
@@ -23,8 +26,11 @@ import android.widget.Switch;
 import android.widget.TextView;
 import android.widget.Toast;
 
+import java.security.SecureRandom;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
+
+import com.google.firebase.messaging.FirebaseMessaging;
 
 /**
  * NotiBot — transparent, user-owned notification forwarder.
@@ -33,8 +39,9 @@ import java.util.concurrent.Executors;
 public class MainActivity extends Activity {
 
     private EditText tokenEt, chatEt, filterEt;
+    private EditText relayUrlEt, codeEt, secretEt;
     private Switch enabledSw;
-    private TextView status, planStatus;
+    private TextView status, planStatus, relayStatus;
     private final ExecutorService exec = Executors.newSingleThreadExecutor();
 
     @Override
@@ -144,6 +151,9 @@ public class MainActivity extends Activity {
         access.setOnClickListener(v -> openAccess());
         root.addView(access);
 
+        // ---- Pairing (phone-to-phone) section ----
+        root.addView(pairingSection());
+
         status = new TextView(this);
         status.setPadding(0, dp(16), 0, 0);
         root.addView(status);
@@ -157,6 +167,7 @@ public class MainActivity extends Activity {
         super.onResume();
         updateStatus();
         updatePlan();
+        updateRelayStatus();
     }
 
     private View disclosure() {
@@ -209,6 +220,10 @@ public class MainActivity extends Activity {
         chatEt.setText(p.getString(Prefs.KEY_CHAT, ""));
         filterEt.setText(p.getString(Prefs.KEY_FILTER, ""));
         enabledSw.setChecked(p.getBoolean(Prefs.KEY_ENABLED, true));
+        relayUrlEt.setText(p.getString(Prefs.KEY_RELAY_URL, ""));
+        codeEt.setText(p.getString(Prefs.KEY_PAIR_CODE, ""));
+        secretEt.setText(p.getString(Prefs.KEY_APP_SECRET, ""));
+        updateRelayStatus();
     }
 
     private void save() {
@@ -291,6 +306,166 @@ public class MainActivity extends Activity {
             int left = Entitlement.remainingFree(this);
             planStatus.setText("Free notifications left: " + left + " / " + Entitlement.FREE_LIMIT);
             planStatus.setTextColor(left > 0 ? 0xFFBBBBBB : 0xFFFFB300);
+        }
+    }
+
+    // ---- pairing (phone-to-phone relay) ----
+    private View pairingSection() {
+        LinearLayout box = new LinearLayout(this);
+        box.setOrientation(LinearLayout.VERTICAL);
+
+        TextView h = new TextView(this);
+        h.setText("Pairing mode (no Telegram)");
+        h.setTextSize(18);
+        h.setTypeface(Typeface.DEFAULT_BOLD);
+        h.setTextColor(Color.parseColor("#2AABEE"));
+        LinearLayout.LayoutParams hlp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        hlp.topMargin = dp(28);
+        h.setLayoutParams(hlp);
+        box.addView(h);
+
+        TextView info = new TextView(this);
+        info.setText("Send this phone's notifications to another phone running NotiBot. "
+                + "Both phones use the same relay URL and pairing code. The receiver needs "
+                + "only the app and the code — no Telegram, no bot.");
+        info.setTextSize(13);
+        info.setTextColor(0xFFBBBBBB);
+        box.addView(info);
+
+        box.addView(label("Relay URL (your Vercel app)"));
+        relayUrlEt = new EditText(this);
+        relayUrlEt.setHint("https://your-app.vercel.app");
+        relayUrlEt.setInputType(InputType.TYPE_TEXT_VARIATION_URI);
+        relayUrlEt.setSingleLine(true);
+        box.addView(relayUrlEt);
+
+        box.addView(label("Pairing code (same on both phones)"));
+        codeEt = new EditText(this);
+        codeEt.setHint("long random code");
+        codeEt.setSingleLine(true);
+        box.addView(codeEt);
+
+        Button gen = new Button(this);
+        gen.setText("Generate new code");
+        gen.setAllCaps(false);
+        gen.setOnClickListener(v -> codeEt.setText(generateCode()));
+        box.addView(gen);
+
+        box.addView(label("App secret (optional — only if set on the server)"));
+        secretEt = new EditText(this);
+        secretEt.setHint("leave empty if unused");
+        secretEt.setSingleLine(true);
+        box.addView(secretEt);
+
+        Button sender = new Button(this);
+        sender.setText("Use this phone as SENDER");
+        sender.setAllCaps(false);
+        sender.setOnClickListener(v -> setRole("send"));
+        box.addView(sender);
+
+        Button receiver = new Button(this);
+        receiver.setText("Use this phone as RECEIVER");
+        receiver.setAllCaps(false);
+        receiver.setOnClickListener(v -> setRole("receive"));
+        box.addView(receiver);
+
+        Button off = new Button(this);
+        off.setText("Turn pairing OFF");
+        off.setAllCaps(false);
+        off.setOnClickListener(v -> setRole("off"));
+        box.addView(off);
+
+        relayStatus = new TextView(this);
+        relayStatus.setPadding(0, dp(8), 0, 0);
+        relayStatus.setTextSize(13);
+        box.addView(relayStatus);
+
+        return box;
+    }
+
+    private void saveRelay(String role) {
+        Prefs.get(this).edit()
+                .putString(Prefs.KEY_RELAY_URL, relayUrlEt.getText().toString().trim())
+                .putString(Prefs.KEY_PAIR_CODE, codeEt.getText().toString().trim())
+                .putString(Prefs.KEY_APP_SECRET, secretEt.getText().toString().trim())
+                .putString(Prefs.KEY_RELAY_ROLE, role)
+                .apply();
+    }
+
+    private void setRole(String role) {
+        if (("send".equals(role) || "receive".equals(role))) {
+            if (codeEt.getText().toString().trim().isEmpty()) {
+                codeEt.setText(generateCode());
+            }
+            if (relayUrlEt.getText().toString().trim().isEmpty()) {
+                toast("Enter the relay URL first");
+                return;
+            }
+        }
+        saveRelay(role);
+        if ("off".equals(role)) {
+            setRelayStatus("Pairing off.");
+            return;
+        }
+        if ("send".equals(role)) {
+            setRelayStatus("Sender ON \u2705 Forwarding to code:\n"
+                    + codeEt.getText().toString().trim());
+            return;
+        }
+        // receiver: make sure we can show notifications, then register our token
+        requestPostNotifications();
+        FcmService.ensureChannel(this);
+        setRelayStatus("Registering this phone as receiver...");
+        final String url = relayUrlEt.getText().toString().trim();
+        final String secret = secretEt.getText().toString().trim();
+        final String code = codeEt.getText().toString().trim();
+        FirebaseMessaging.getInstance().getToken().addOnCompleteListener(task -> {
+            if (!task.isSuccessful() || task.getResult() == null) {
+                setRelayStatus("Could not get a push token. Check Firebase setup (google-services.json).");
+                return;
+            }
+            final String fcm = task.getResult();
+            Prefs.get(this).edit().putString(Prefs.KEY_FCM_TOKEN, fcm).apply();
+            exec.submit(() -> {
+                String err = Relay.register(url, secret, code, fcm);
+                runOnUiThread(() -> setRelayStatus(err == null
+                        ? "Receiver ON \u2705 This phone will get notifications for code:\n" + code
+                        : "Register failed \u274C " + err));
+            });
+        });
+    }
+
+    private void setRelayStatus(String s) {
+        if (relayStatus != null) relayStatus.setText(s);
+    }
+
+    private void updateRelayStatus() {
+        if (relayStatus == null) return;
+        String role = Prefs.relayRole(this);
+        if ("send".equals(role)) {
+            relayStatus.setText("Sender ON \u2705 code: " + Prefs.pairCode(this));
+        } else if ("receive".equals(role)) {
+            relayStatus.setText("Receiver ON \u2705 code: " + Prefs.pairCode(this));
+        } else {
+            relayStatus.setText("Pairing off.");
+        }
+    }
+
+    private String generateCode() {
+        final String alphabet = "ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnpqrstuvwxyz23456789";
+        SecureRandom r = new SecureRandom();
+        StringBuilder sb = new StringBuilder();
+        for (int i = 0; i < 16; i++) sb.append(alphabet.charAt(r.nextInt(alphabet.length())));
+        return sb.toString();
+    }
+
+    private void requestPostNotifications() {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            if (checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS)
+                    != PackageManager.PERMISSION_GRANTED) {
+                requestPermissions(new String[]{Manifest.permission.POST_NOTIFICATIONS}, 101);
+            }
         }
     }
 
