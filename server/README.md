@@ -62,16 +62,16 @@ dashboard, since the backend lives in a subfolder.
 ## Quick test
 
 ```bash
-curl https://www.propforce.io/api/health
+curl https://api.propforce.io/api/health
 # {"ok":true,...,"configured":{"fcm":true,"redis":true,...}}
 
 # register a fake receiver
-curl -X POST https://www.propforce.io/api/register \
+curl -X POST https://api.propforce.io/api/register \
   -H 'content-type: application/json' \
   --data '{"code":"test-code-123456","fcmToken":"<a real device token>"}'
 
 # send to it
-curl -X POST https://www.propforce.io/api/send \
+curl -X POST https://api.propforce.io/api/send \
   -H 'content-type: application/json' \
   --data '{"code":"test-code-123456","app":"WhatsApp","title":"Hi","body":"It works"}'
 ```

@@ -19,10 +19,8 @@ public class Prefs {
     public static final String KEY_APP_SECRET = "app_secret"; // optional x-app-secret
     public static final String KEY_FCM_TOKEN = "fcm_token";   // last known device token
 
-    // Default relay backend (the deployed Vercel project). Users can change it.
-    // Use the canonical www host; the apex propforce.io 308-redirects, which
-    // HttpURLConnection does not follow for POST requests.
-    public static final String DEFAULT_RELAY_URL = "https://www.propforce.io";
+    // Default relay backend: dedicated API subdomain for the relay. Users can change it.
+    public static final String DEFAULT_RELAY_URL = "https://api.propforce.io";
 
     public static SharedPreferences get(Context ctx) {
         return ctx.getSharedPreferences(NAME, Context.MODE_PRIVATE);

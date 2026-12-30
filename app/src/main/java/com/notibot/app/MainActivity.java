@@ -335,7 +335,7 @@ public class MainActivity extends Activity {
 
         box.addView(label("Relay URL (your Vercel app)"));
         relayUrlEt = new EditText(this);
-        relayUrlEt.setHint("https://your-app.vercel.app");
+        relayUrlEt.setHint("https://api.propforce.io");
         relayUrlEt.setInputType(InputType.TYPE_TEXT_VARIATION_URI);
         relayUrlEt.setSingleLine(true);
         box.addView(relayUrlEt);
