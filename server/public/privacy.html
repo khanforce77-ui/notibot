@@ -21,7 +21,7 @@ th,td{text-align:left;vertical-align:top;padding:.6rem .7rem;border-bottom:1px s
 <p>This policy explains how the NotiBot Android app (<code>com.notibot.app</code>) handles your data. NotiBot is published by <strong>Khan Force Developments</strong> ("we"). For any privacy question or request, write to <a href="mailto:admin@srenterprisefz.com">admin@srenterprisefz.com</a>.</p>
 
 <h2>What NotiBot does</h2>
-<p>NotiBot forwards the notifications on your phone to a place you choose: your own Telegram bot, or another phone of yours that you pair with it. Nothing is read or sent until you tap "I agree" in the app and turn on Android's notification access. Forwarding then also works in the background, when the app is closed.</p>
+<p>NotiBot forwards the notifications on your phone to a place you choose: your own Telegram bot, or another phone or web browser of yours that you pair with it. Nothing is read or sent until you tap "I agree" in the app and turn on Android's notification access. Forwarding then also works in the background, when the app is closed.</p>
 <p>Use NotiBot only on phones that belong to you. It must not be used to monitor another person.</p>
 
 <h2>Data the app handles</h2>
@@ -31,6 +31,7 @@ th,td{text-align:left;vertical-align:top;padding:.6rem .7rem;border-bottom:1px s
 <tr><td>Telegram bot token and chat ID</td><td>To send to your bot</td><td>Kept on your phone and used only in requests to Telegram. Never sent to us.</td></tr>
 <tr><td>Pairing code, push token and Firebase installation ID (pairing mode)</td><td>To deliver to the right phone</td><td>The pairing code and push token go to our server. Google creates and handles the token and installation ID.</td></tr>
 <tr><td>App settings, the count of free notifications used, and plan status</td><td>To run the app</td><td>Kept on your phone.</td></tr>
+<tr><td>Browser receiver: the browser's push address, a random access key (stored only as a hash), and the names of the phones you allow</td><td>To show notifications on our receiver web page</td><td>Our server. Notification content goes from our server to your browser's push service (Google, Apple, Mozilla or Microsoft), encrypted so that the push service cannot read it, then to your browser.</td></tr>
 </table></div>
 <p>You can limit forwarding to certain apps with the filter in the app. NotiBot has no user accounts, no ads and no analytics.</p>
 
@@ -38,6 +39,7 @@ th,td{text-align:left;vertical-align:top;padding:.6rem .7rem;border-bottom:1px s
 <ul>
 <li><strong>Notification content:</strong> our server passes it on and does not save it. Google may hold a message until it can be delivered, for up to four weeks. Messages sent to your Telegram bot stay in your Telegram chat until you delete them.</li>
 <li><strong>Pairing code and push token:</strong> deleted automatically 30 days after the receiving phone last registered.</li>
+<li><strong>Browser receiver:</strong> notification content is not saved on our server, except when your browser cannot use push: then it waits there for up to 2 minutes while the page is open. Received notifications are kept in that browser until you clear them. The browser's record is deleted when you press "Disconnect this browser", or 30 days after you last opened the page.</li>
 <li><strong>Technical request logs:</strong> our hosting provider may briefly log technical details of a request, such as its time and IP address. We do not write notification content to these logs.</li>
 <li><strong>Data on your phone:</strong> removed when you uninstall the app or clear its data. If Android backup is on, the app's settings may be included in your own Google backup.</li>
 </ul>
@@ -47,7 +49,7 @@ th,td{text-align:left;vertical-align:top;padding:.6rem .7rem;border-bottom:1px s
 <ul>
 <li><strong>Telegram</strong>, when you use Telegram mode, under <a href="https://telegram.org/privacy">Telegram's privacy policy</a>.</li>
 <li><strong>Google Firebase Cloud Messaging</strong>, when you use pairing mode, under <a href="https://firebase.google.com/support/privacy">Firebase's privacy information</a>.</li>
-<li><strong>Vercel</strong> (server hosting) and <strong>Upstash</strong> (storage for the pairing code and push token), when you use pairing mode.</li>
+<li><strong>Vercel</strong> (server hosting) and <strong>Upstash</strong> (storage for pairing codes, push details and, briefly, content for a browser without push), when you use pairing mode.</li>
 <li><strong>Google Play</strong>, which handles all payments. We never see your card details.</li>
 </ul>
 <p>These companies may process data outside your country. If you enter a different relay address in the app, pairing data goes to that server instead, and its operator is responsible for it. We may also disclose data if the law requires it.</p>
