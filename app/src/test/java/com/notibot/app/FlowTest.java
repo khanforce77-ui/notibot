@@ -39,6 +39,7 @@ import java.io.File;
 import java.io.FileOutputStream;
 import java.io.InputStream;
 import java.net.URL;
+import java.util.List;
 import java.util.function.BooleanSupplier;
 
 /**
@@ -85,6 +86,25 @@ public class FlowTest {
         waitFor(() -> has("Connected"));
         assertTrue(has("Notifications from Redmi Note 12"));
         shot("4-receive-connected");
+        assertTrue(has("10 of 10 free"));
+
+        for (int i = 1; i <= 12; i++) receive("app", "WhatsApp", "title", "Ali", "body", "Message " + i);
+        List<Notification> shown = shadowOf(app.getSystemService(android.app.NotificationManager.class))
+                .getAllNotifications();
+        // 10 free ones, then one message saying the limit is reached. Nothing after.
+        assertEquals(11, shown.size());
+        assertTrue(shown.stream().anyMatch(n -> "Ali \u2014 Message 10".equals(text(n))));
+        assertFalse(shown.stream().anyMatch(n -> text(n).contains("Message 11")));
+        receive("app", "NotiBot", "title", "Test", "body", "x", "event", "test");
+        assertEquals(12, shownCount()); // a test always arrives
+        c.pause().resume();
+        assertTrue(has("Free limit reached"));
+        shot("8-receive-limit");
+        Entitlement.grantDayPass(app, "purchase-1");
+        receive("app", "WhatsApp", "title", "Ali", "body", "After paying");
+        assertEquals(13, shownCount());
+        c.pause().resume();
+        assertTrue(has("Premium is on"));
 
         tap("Connect another phone");
         waitFor(() -> has("Works once"));
@@ -102,7 +122,7 @@ public class FlowTest {
     }
 
     @Test
-    public void senderTypesCodeThenHitsFreeLimit() throws Exception {
+    public void senderTypesCodeAndSends() throws Exception {
         Prefs.get(app).edit().putBoolean(Prefs.KEY_CONSENT, true).commit();
         String key = "K".repeat(20) + System.nanoTime() + "x".repeat(10);
         String token = "token-of-receiver-" + System.nanoTime();
@@ -132,7 +152,7 @@ public class FlowTest {
         allowAccess();
         c.pause().resume();
         assertTrue(has("go to Redmi Note 12"));
-        assertTrue(has("10 of 10 free"));
+        assertFalse(has("free notifications"));
         shot("7-sending");
 
         NotiListenerService s = Robolectric.setupService(NotiListenerService.class);
@@ -140,20 +160,11 @@ public class FlowTest {
         s.onNotificationPosted(note("Music", "Song", Notification.FLAG_ONGOING_EVENT));
         s.onNotificationPosted(note("Ali", "2 new messages", Notification.FLAG_GROUP_SUMMARY));
         for (int i = 1; i <= 12; i++) s.onNotificationPosted(note("Ali", "Message " + i, 0));
-        waitFor(() -> Entitlement.lockNotified(app));
-        Thread.sleep(500);
-        // 10 free notifications, then one message saying the limit is reached. Nothing after.
-        assertEquals(11, pushesTo(token) - before);
-        assertTrue(last(token).contains("Free limit reached"));
-        c.pause().resume();
-        assertTrue(has("Free limit reached"));
-        shot("8-send-limit");
-
-        Entitlement.grantDayPass(app, "purchase-1");
-        s.onNotificationPosted(note("Ali", "After paying", 0));
+        // The receiving phone pays, so the sender has no limit.
         waitFor(() -> pushesTo(token) - before == 12);
+        assertEquals(0, Entitlement.count(app));
         c.pause().resume();
-        assertTrue(has("Premium is on"));
+        assertFalse(has("free notifications"));
 
         ((Switch) view("Send notifications")).setChecked(false);
         shadowOf(Looper.getMainLooper()).idle();
@@ -171,6 +182,26 @@ public class FlowTest {
         assertTrue(has("The other phone disconnected"));
         tap("Connect again");
         assertTrue(has("Type the 8-number code"));
+    }
+
+    @Test
+    public void senderPaysWhenTheOtherSideCannot() throws Exception {
+        String old = "Old" + Long.toString(System.nanoTime(), 36), token = "token-old-" + System.nanoTime();
+        post("register", "code", old, "fcmToken", token);
+        Prefs.get(app).edit().putBoolean(Prefs.KEY_CONSENT, true)
+                .putString(Prefs.KEY_ROLE, "send").putString(Prefs.KEY_PAIR_CODE, old).commit();
+        allowAccess();
+        NotiListenerService s = Robolectric.setupService(NotiListenerService.class);
+        for (int i = 1; i <= 12; i++) s.onNotificationPosted(note("Ali", "Message " + i, 0));
+        waitFor(() -> Entitlement.lockNotified(app));
+        Thread.sleep(500);
+        assertEquals(11, pushesTo(token));
+        assertTrue(last(token).contains("Free limit reached"));
+        open();
+        assertTrue(has("Free limit reached"));
+        Entitlement.grantDayPass(app, "purchase-1");
+        s.onNotificationPosted(note("Ali", "After paying", 0));
+        waitFor(() -> pushesTo(token) == 12);
     }
 
     @Test
@@ -223,10 +254,10 @@ public class FlowTest {
         Activity a = Robolectric.buildActivity(Activity.class).setup().get();
         for (int i = 0; i < in.length; i++) {
             FcmService.show(app, in[i][0], in[i][1], MainActivity.class);
-            Notification[] all = shadowOf(nm).getAllNotifications().toArray(new Notification[0]);
-            assertEquals(i + 1, all.length);
-            Notification n = all[i];
-            assertEquals(in[i][0], n.extras.getString(Notification.EXTRA_TITLE));
+            assertEquals(i + 1, shownCount());
+            final String title = in[i][0];
+            Notification n = shadowOf(nm).getAllNotifications().stream().filter(x ->
+                    title.equals(x.extras.getString(Notification.EXTRA_TITLE))).findFirst().get();
             View v = Notification.Builder.recoverBuilder(app, n).createBigContentView()
                     .apply(app, new android.widget.FrameLayout(a));
             int w = Math.round(387 * a.getResources().getDisplayMetrics().density);
@@ -238,6 +269,20 @@ public class FlowTest {
     }
 
     // ---- helpers ----
+
+    private void receive(String... data) {
+        android.os.Bundle b = new android.os.Bundle();
+        for (int i = 0; i < data.length; i += 2) b.putString(data[i], data[i + 1]);
+        Robolectric.setupService(FcmService.class)
+                .onMessageReceived(new com.google.firebase.messaging.RemoteMessage(b));
+    }
+
+    private static String text(Notification n) { return "" + n.extras.getCharSequence(Notification.EXTRA_TEXT); }
+
+    private int shownCount() {
+        return shadowOf(app.getSystemService(android.app.NotificationManager.class))
+                .getAllNotifications().size();
+    }
 
     private void open() { c = Robolectric.buildActivity(MainActivity.class).setup(); }
 

@@ -63,14 +63,23 @@ export function clip(text, maxBytes) {
 }
 
 /**
+ * With showBy "app", the app itself shows the notification (it counts the free ones
+ * first). Otherwise Android shows it as is, which app 1.0.x relies on.
+ *
  * Push one notification to a single device token.
  * Returns { ok: true } or { ok: false, status, unregistered }.
  */
-export async function sendToToken(fcmToken, { title, body, data }) {
+export async function sendToToken(fcmToken, { title, body, data, showBy }) {
   const projectId = cachedProjectId || loadServiceAccount().project_id;
   const bearer = await accessToken();
 
-  const message = {
+  const message = showBy === 'app' ? {
+    message: {
+      token: fcmToken,
+      android: { priority: 'high' },
+      data: { ...data, title: clip(title, 300), body: clip(body, 2500) },
+    },
+  } : {
     message: {
       token: fcmToken,
       notification: { title: clip(title, 300) || 'Notification', body: clip(body, 2500) },

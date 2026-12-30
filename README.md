@@ -27,7 +27,9 @@ at `app/google-services.json`. A template is in `app/google-services.json.exampl
 
 ## Monetization
 
-- **10 free notifications**, then a plan is required to keep forwarding.
+- **10 free notifications**, then a plan is required. The **receiving** phone has the
+  count and the plan. If the receiver is a browser, or a phone set up in 1.0.x, the sending
+  phone has them instead (`Prefs.paysHere`).
 - Plans use **Google Play Billing** (product IDs must be created in Play Console):
   - `day_pass` — one-time product (consumable) → unlocks 24 hours
   - `weekly` — subscription

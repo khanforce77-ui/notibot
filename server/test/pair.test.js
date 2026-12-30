@@ -27,7 +27,12 @@ test('two phones connect and a notification arrives', async () => {
   const r = await call(send, { code: c.code, app: 'WhatsApp', title: 'Ali', body: 'Salam' });
   assert.equal(r.delivered, 1);
   assert.equal(pushes[1].token, TOKEN);
-  assert.deepEqual(pushes[1].notification, { title: 'WhatsApp', body: 'Ali — Salam' });
+  // Only data: the receiving app counts free notifications before it shows one.
+  assert.equal(pushes[1].notification, undefined);
+  assert.equal(pushes[1].android.priority, 'high');
+  assert.deepEqual(pushes[1].data, { app: 'WhatsApp', title: 'Ali', body: 'Salam' });
+  await call(send, { code: c.code, app: 'NotiBot', title: 'Test', body: 'x', event: 'test' });
+  assert.equal(pushes[2].data.event, 'test');
 });
 
 test('a code works once and expires after 10 minutes', async () => {
@@ -83,6 +88,7 @@ test('app 1.0.2 keeps working with its own long code', async () => {
   const r = await call(send, { code, app: 'WhatsApp', title: 'a', body: 'b' });
   assert.deepEqual([r.status, r.delivered, r.receivers], [200, 1, 1]);
   assert.deepEqual(pushes[0].data, { app: 'WhatsApp', code });
+  assert.deepEqual(pushes[0].notification, { title: 'WhatsApp', body: 'a — b' });
 });
 
 test('long texts fit, and only a dead token is removed', async () => {

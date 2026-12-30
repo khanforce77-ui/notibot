@@ -51,6 +51,15 @@ public class Prefs {
     public static String peerState(Context c) { return get(c).getString(KEY_PEER_STATE, ""); }
     public static boolean connected(Context c) { return get(c).getBoolean(KEY_CONNECTED, false); }
 
+    /**
+     * The receiving phone has the free count and the plan. The sending phone has them only
+     * when the other side cannot buy: a browser, or a phone set up in 1.0.x.
+     */
+    public static boolean paysHere(Context c) {
+        return isSender(c) ? !pairCode(c).startsWith("s_")
+                : isReceiver(c) && !receiverKey(c).isEmpty();
+    }
+
     /** Receiver side: a sending phone has connected. */
     public static synchronized void addSender(Context c, String name) {
         String old = peer(c);

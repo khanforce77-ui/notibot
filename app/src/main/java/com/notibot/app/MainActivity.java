@@ -290,9 +290,15 @@ public class MainActivity extends Activity {
     private void showReceiving() {
         Ui u = new Ui(this, null);
         String who = Prefs.peer(this);
-        statusHeader(u, R.drawable.ic_check, Ui.GREEN, "Connected",
-                "Notifications from " + (who.isEmpty() ? "your other phone" : who)
-                        + " will show up on this phone.");
+        if (who.isEmpty()) who = "your other phone";
+        if (Prefs.paysHere(this) && Entitlement.isLocked(this)) {
+            statusHeader(u, R.drawable.ic_bell, Ui.AMBER, "Free limit reached",
+                    "Pick a plan to keep seeing notifications from " + who + ".");
+        } else {
+            statusHeader(u, R.drawable.ic_check, Ui.GREEN, "Connected",
+                    "Notifications from " + who + " will show up on this phone.");
+        }
+        if (Prefs.paysHere(this)) planCard(u);
         if (!getSystemService(NotificationManager.class).areNotificationsEnabled()) {
             LinearLayout c = u.card(20);
             u.bold(c, "Notifications are off on this phone", 17, Ui.AMBER, 0);
@@ -414,7 +420,8 @@ public class MainActivity extends Activity {
 
     private void showSending() {
         Ui u = new Ui(this, null);
-        boolean on = Prefs.enabled(this), locked = Entitlement.isLocked(this);
+        boolean on = Prefs.enabled(this);
+        boolean locked = Prefs.paysHere(this) && Entitlement.isLocked(this);
         String state = Prefs.peerState(this);
         boolean gone = "gone".equals(state);
         if (gone) {
@@ -437,18 +444,7 @@ public class MainActivity extends Activity {
                     "This phone's notifications go to " + peerName() + ".");
         }
 
-        LinearLayout plan = u.card(20);
-        if (Entitlement.subActive(this) || Entitlement.dayPassActive(this)) {
-            u.bold(plan, "Premium is on", 17, Ui.INK, 0);
-            u.text(plan, Entitlement.subActive(this) ? "Subscription active"
-                    : "Day pass active", 15, Ui.GREY, 4);
-            u.secondary(plan, "See plans", 12, this::openPlans);
-        } else {
-            u.bold(plan, Entitlement.remainingFree(this) + " of " + Entitlement.FREE_LIMIT
-                    + " free notifications left", 17, Ui.INK, 0);
-            if (locked) u.primary(plan, "See plans", 12, this::openPlans);
-            else u.secondary(plan, "See plans", 12, this::openPlans);
-        }
+        if (Prefs.paysHere(this)) planCard(u);
 
         LinearLayout set = u.card(14);
         Switch sw = new Switch(this);
@@ -476,9 +472,24 @@ public class MainActivity extends Activity {
         u.link(u.root, "Privacy policy", 0, this::openPrivacy);
     }
 
+    private void planCard(Ui u) {
+        LinearLayout plan = u.card(20);
+        if (Entitlement.subActive(this) || Entitlement.dayPassActive(this)) {
+            u.bold(plan, "Premium is on", 17, Ui.INK, 0);
+            u.text(plan, Entitlement.subActive(this) ? "Subscription active"
+                    : "Day pass active", 15, Ui.GREY, 4);
+            u.secondary(plan, "See plans", 12, this::openPlans);
+        } else {
+            u.bold(plan, Entitlement.remainingFree(this) + " of " + Entitlement.FREE_LIMIT
+                    + " free notifications left", 17, Ui.INK, 0);
+            if (Entitlement.isLocked(this)) u.primary(plan, "See plans", 12, this::openPlans);
+            else u.secondary(plan, "See plans", 12, this::openPlans);
+        }
+    }
+
     private void sendTest(Ui u, Button b) {
         u.enable(b, false);
-        run(() -> Relay.send(this, "NotiBot", "Test", "It works! Your phones are connected."), r -> {
+        run(() -> Relay.sendTest(this), r -> {
             toast(r.status == 202 ? "Waiting for approval on the other side"
                     : r.status == 404 ? "The other phone disconnected"
                     : !r.ok() ? r.message()

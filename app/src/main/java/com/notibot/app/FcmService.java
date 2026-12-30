@@ -22,7 +22,8 @@ import java.util.concurrent.Executors;
 public class FcmService extends FirebaseMessagingService {
 
     public static final String CHANNEL_ID = "notibot_relay";
-    private static int idSeq = 2000;
+    // Starts from the clock, so a restarted app does not replace earlier notifications.
+    private static int idSeq = (int) (System.currentTimeMillis() / 100 & 0x3fffffff);
     private final ExecutorService exec = Executors.newSingleThreadExecutor();
 
     @Override
@@ -37,8 +38,9 @@ public class FcmService extends FirebaseMessagingService {
     @Override
     public void onMessageReceived(RemoteMessage msg) {
         if (!Prefs.isReceiver(this)) return; // disconnected on this phone
-        Prefs.addSender(this, "paired".equals(msg.getData().get("event"))
-                ? msg.getData().get("name") : "");
+        String event = msg.getData().get("event");
+        Prefs.addSender(this, "paired".equals(event) ? msg.getData().get("name") : "");
+        if (event == null && !mayShow(this)) return;
 
         String title = "NotiBot";
         String body = "";
@@ -55,6 +57,24 @@ public class FcmService extends FirebaseMessagingService {
             if (msg.getNotification().getBody() != null) body = msg.getNotification().getBody();
         }
         show(this, title, body.isEmpty() ? "(no content)" : body, MainActivity.class);
+    }
+
+    /** Uses up one free notification, or says once that they are finished. */
+    static synchronized boolean mayShow(Context c) {
+        if (!Prefs.paysHere(c)) return true; // set up in 1.0.x: the sender counts
+        BillingManager.refreshIfOld(c);
+        if (Entitlement.dayPassActive(c) || Entitlement.subActive(c)) return true;
+        if (Entitlement.count(c) < Entitlement.FREE_LIMIT) {
+            Entitlement.incCount(c);
+            return true;
+        }
+        if (!Entitlement.lockNotified(c)) {
+            Entitlement.setLockNotified(c, true);
+            show(c, "Free limit reached", "A new notification arrived, but your "
+                    + Entitlement.FREE_LIMIT + " free ones are used up. Tap to pick a plan.",
+                    PaywallActivity.class);
+        }
+        return false;
     }
 
     private static String join(String a, String b) {

@@ -2,6 +2,8 @@ package com.notibot.app;
 
 import android.app.Activity;
 import android.content.Context;
+import android.os.Handler;
+import android.os.Looper;
 
 import androidx.annotation.NonNull;
 
@@ -63,6 +65,21 @@ public class BillingManager implements PurchasesUpdatedListener {
 
             @Override
             public void onBillingServiceDisconnected() { /* will retry on next start() */ }
+        });
+    }
+
+    /**
+     * Asks Google Play again now and then, also when the app is never opened, so an ended
+     * subscription stops and one bought on another phone with the same account starts.
+     */
+    static void refreshIfOld(Context c) {
+        boolean locked = Entitlement.isLocked(c);
+        if (!locked && !Entitlement.subActive(c)) return;
+        if (!Entitlement.checkDue(c, (locked ? 1 : 12) * 60 * 60 * 1000L)) return;
+        new Handler(Looper.getMainLooper()).post(() -> {
+            BillingManager b = new BillingManager(c, null);
+            b.start();
+            new Handler(Looper.getMainLooper()).postDelayed(b::stop, 30_000);
         });
     }
 

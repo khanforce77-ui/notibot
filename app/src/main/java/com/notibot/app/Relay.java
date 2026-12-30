@@ -67,8 +67,16 @@ public class Relay {
     }
 
     public static Result send(Context c, String app, String title, String body) {
+        return send(c, app, title, body, "");
+    }
+
+    static Result sendTest(Context c) {
+        return send(c, "NotiBot", "Test", "It works! Your phones are connected.", "test");
+    }
+
+    private static Result send(Context c, String app, String title, String body, String event) {
         Result r = post("/api/send", "code", Prefs.pairCode(c),
-                "app", app, "title", title, "body", body);
+                "app", app, "title", title, "body", body, "event", event);
         String state = r.status == 404 ? "gone" : r.status == 202 ? "waiting" : r.ok() ? "" : null;
         if (state != null && !state.equals(Prefs.peerState(c))) {
             Prefs.get(c).edit().putString(Prefs.KEY_PEER_STATE, state).apply();

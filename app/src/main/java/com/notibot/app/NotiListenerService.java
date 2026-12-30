@@ -79,6 +79,11 @@ public class NotiListenerService extends NotificationListenerService {
     }
 
     private void forward(String app, String title, String body) {
+        if (!Prefs.paysHere(this)) {
+            Relay.send(this, app, title, body); // the receiving phone keeps the count
+            return;
+        }
+        BillingManager.refreshIfOld(this);
         boolean premium = Entitlement.dayPassActive(this) || Entitlement.subActive(this);
         if (!premium && Entitlement.count(this) >= Entitlement.FREE_LIMIT) {
             tellLimitReached();

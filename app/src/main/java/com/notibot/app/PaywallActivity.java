@@ -21,9 +21,9 @@ public class PaywallActivity extends Activity implements BillingManager.Listener
         super.onCreate(savedInstanceState);
 
         Ui u = new Ui(this, this::finish);
-        u.title("Keep your notifications coming");
+        u.title("Choose a plan");
         u.text(u.root, "The first " + Entitlement.FREE_LIMIT + " notifications are free. Pick a "
-                + "plan on the phone that sends.", 16, Ui.GREY, 8);
+                + "plan on this phone to keep them coming.", 16, Ui.GREY, 8);
         statusTv = u.bold(u.root, "", 16, Ui.INK, 14);
 
         dayBtn = plan(u, "1 day", "Pay once. Does not renew.", Entitlement.DAY_PASS);

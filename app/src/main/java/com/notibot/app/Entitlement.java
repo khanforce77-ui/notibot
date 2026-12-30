@@ -60,6 +60,14 @@ public class Entitlement {
         e.apply();
     }
 
+    /** True at most once per interval; used to limit checks with Google Play. */
+    static synchronized boolean checkDue(Context c, long intervalMs) {
+        long now = System.currentTimeMillis(), last = sp(c).getLong("sub_checked", 0);
+        if (now >= last && now - last < intervalMs) return false;
+        sp(c).edit().putLong("sub_checked", now).apply();
+        return true;
+    }
+
     public static boolean lockNotified(Context c) {
         return sp(c).getBoolean(K_LOCK_NOTIFIED, false);
     }
