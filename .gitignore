@@ -13,8 +13,6 @@
 *.keystore
 *.jks
 
-# Firebase config — each builder adds their own (contains project keys).
-/app/google-services.json
 
 # Node (server/)
 node_modules/

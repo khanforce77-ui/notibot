@@ -1,0 +1,29 @@
+{
+  "project_info": {
+    "project_number": "513067672236",
+    "project_id": "notibot-dcdf2",
+    "storage_bucket": "notibot-dcdf2.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:513067672236:android:59d69aa32c6c1576a8f509",
+        "android_client_info": {
+          "package_name": "com.notibot.app"
+        }
+      },
+      "oauth_client": [],
+      "api_key": [
+        {
+          "current_key": "AIzaSyDp_0offie99DCx0mTOt5icADjNxzezd7M"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": []
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}
