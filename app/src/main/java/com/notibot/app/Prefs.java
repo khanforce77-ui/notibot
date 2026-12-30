@@ -19,6 +19,9 @@ public class Prefs {
     public static final String KEY_APP_SECRET = "app_secret"; // optional x-app-secret
     public static final String KEY_FCM_TOKEN = "fcm_token";   // last known device token
 
+    // Default relay backend (the deployed Vercel project). Users can change it.
+    public static final String DEFAULT_RELAY_URL = "https://notibot-relay.vercel.app";
+
     public static SharedPreferences get(Context ctx) {
         return ctx.getSharedPreferences(NAME, Context.MODE_PRIVATE);
     }
@@ -29,7 +32,7 @@ public class Prefs {
     public static String filter(Context c) { return get(c).getString(KEY_FILTER, ""); }
 
     public static String relayRole(Context c) { return get(c).getString(KEY_RELAY_ROLE, "off"); }
-    public static String relayUrl(Context c) { return get(c).getString(KEY_RELAY_URL, ""); }
+    public static String relayUrl(Context c) { return get(c).getString(KEY_RELAY_URL, DEFAULT_RELAY_URL); }
     public static String pairCode(Context c) { return get(c).getString(KEY_PAIR_CODE, ""); }
     public static String appSecret(Context c) { return get(c).getString(KEY_APP_SECRET, ""); }
     public static String fcmToken(Context c) { return get(c).getString(KEY_FCM_TOKEN, ""); }

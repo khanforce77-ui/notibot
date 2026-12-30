@@ -62,16 +62,16 @@ dashboard, since the backend lives in a subfolder.
 ## Quick test
 
 ```bash
-curl https://<your-app>.vercel.app/api/health
+curl https://notibot-relay.vercel.app/api/health
 # {"ok":true,...,"configured":{"fcm":true,"redis":true,...}}
 
 # register a fake receiver
-curl -X POST https://<your-app>.vercel.app/api/register \
+curl -X POST https://notibot-relay.vercel.app/api/register \
   -H 'content-type: application/json' \
   --data '{"code":"test-code-123456","fcmToken":"<a real device token>"}'
 
 # send to it
-curl -X POST https://<your-app>.vercel.app/api/send \
+curl -X POST https://notibot-relay.vercel.app/api/send \
   -H 'content-type: application/json' \
   --data '{"code":"test-code-123456","app":"WhatsApp","title":"Hi","body":"It works"}'
 ```

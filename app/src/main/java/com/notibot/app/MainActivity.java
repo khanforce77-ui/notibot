@@ -220,7 +220,7 @@ public class MainActivity extends Activity {
         chatEt.setText(p.getString(Prefs.KEY_CHAT, ""));
         filterEt.setText(p.getString(Prefs.KEY_FILTER, ""));
         enabledSw.setChecked(p.getBoolean(Prefs.KEY_ENABLED, true));
-        relayUrlEt.setText(p.getString(Prefs.KEY_RELAY_URL, ""));
+        relayUrlEt.setText(p.getString(Prefs.KEY_RELAY_URL, Prefs.DEFAULT_RELAY_URL));
         codeEt.setText(p.getString(Prefs.KEY_PAIR_CODE, ""));
         secretEt.setText(p.getString(Prefs.KEY_APP_SECRET, ""));
         updateRelayStatus();
