@@ -6,6 +6,7 @@ import { getReceivers, removeReceiver, touchReceivers } from '../lib/store.js';
 import { sendToToken } from '../lib/fcm.js';
 import { readJson, requireSecret, isValidCode } from '../lib/http.js';
 import { isSendKey } from '../lib/keys.js';
+import { sendToWeb } from '../lib/web.js';
 
 export default async function handler(req, res) {
   if (req.method !== 'POST') {
@@ -23,6 +24,12 @@ export default async function handler(req, res) {
 
     const receivers = await getReceivers(code.trim());
     if (receivers.length === 0) {
+      // Not a phone receiver: it may be a browser (see lib/web.js).
+      const web = await sendToWeb(req, code.trim(), { app, title, body });
+      if (web) {
+        res.status(web.status).json(web.json);
+        return;
+      }
       res.status(404).json({ ok: false, error: 'No paired receiver for this code' });
       return;
     }

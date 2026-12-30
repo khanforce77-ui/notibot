@@ -1,0 +1,37 @@
+:root{color-scheme:light dark;--bg:#eef4fb;--card:#fff;--ink:#10243a;--soft:#55687c;--line:#d5e0ec;--blue:#1f6fe5;--red:#c62f2f;--tint:#e3eefd}
+@media(prefers-color-scheme:dark){:root{--bg:#0d1722;--card:#162433;--ink:#e6eef7;--soft:#9db0c4;--line:#2a3c4f;--blue:#2f7cf0;--red:#ff8a80;--tint:#1b3150}}
+*{box-sizing:border-box}
+[hidden]{display:none!important}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif}
+header,main,footer{max-width:36rem;margin:0 auto;padding:1rem}
+header{display:flex;align-items:center;gap:.6rem;font-size:1.15rem}
+header img{border-radius:10px}
+.state{margin-left:auto;font-size:.85rem;color:var(--soft)}
+main{display:grid;gap:1rem;padding-top:0}
+main>section:not(#requests){background:var(--card);border:1px solid var(--line);border-radius:16px;padding:1.25rem}
+#requests{display:grid;gap:1rem}#requests:empty{display:none}
+.request{background:var(--tint);border:2px solid var(--blue);border-radius:16px;padding:1.25rem}
+h1{font-size:1.6rem;line-height:1.2;margin:0 0 .5rem}
+h2{font-size:1.1rem;margin:0 0 .5rem}
+p{margin:0 0 .9rem}
+.small{font-size:.875rem;color:var(--soft);margin:.75rem 0 0}
+button{font:inherit;font-weight:600;min-height:44px;padding:.5rem 1rem;border-radius:12px;border:1px solid var(--line);background:transparent;color:inherit;cursor:pointer}
+button:focus-visible{outline:3px solid var(--blue);outline-offset:2px}
+button:disabled{opacity:.55;cursor:default}
+.primary{background:var(--blue);border-color:var(--blue);color:#fff}
+.danger{color:var(--red)}
+.quiet{border:0;color:var(--soft);padding:.25rem .5rem}
+.code{font-size:clamp(2.2rem,12vw,3.4rem);font-weight:700;font-variant-numeric:tabular-nums;letter-spacing:.06em;margin:.25rem 0;white-space:nowrap}
+.code span+span{margin-left:.4em}
+ol{padding-left:1.25rem;margin:1rem 0}
+ul{list-style:none;margin:0;padding:0}
+.row{display:flex;justify-content:space-between;align-items:center}
+.actions{display:flex;flex-wrap:wrap;gap:.5rem;margin-top:.75rem}
+#items li,#links li{border-top:1px solid var(--line);padding:.75rem 0;overflow-wrap:anywhere}
+#links li{display:flex;justify-content:space-between;align-items:center;gap:1rem}
+.meta{display:flex;justify-content:space-between;gap:1rem;font-size:.85rem;color:var(--soft)}
+.title{font-weight:600}
+.body{white-space:pre-wrap}
+.empty{color:var(--soft);margin:0}
+.error{background:var(--card);border:1px solid var(--red);color:var(--red);border-radius:12px;padding:.75rem 1rem;margin:0}
+footer{font-size:.875rem}footer a{color:var(--soft)}

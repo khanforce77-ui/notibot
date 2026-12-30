@@ -1,0 +1,10 @@
+{
+  "name": "NotiBot Receiver",
+  "short_name": "NotiBot",
+  "start_url": "/receive",
+  "scope": "/receive",
+  "display": "standalone",
+  "background_color": "#eef4fb",
+  "theme_color": "#1f6fe5",
+  "icons": [{ "src": "/receive-icon.png", "sizes": "512x512", "type": "image/png" }]
+}

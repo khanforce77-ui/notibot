@@ -19,7 +19,7 @@ function assertConfig() {
 }
 
 // Run one Redis command, e.g. cmd("SADD", key, value).
-async function run(...cmd) {
+export async function run(...cmd) {
   assertConfig();
   const res = await fetch(URL, {
     method: 'POST',

@@ -75,3 +75,13 @@ curl -X POST https://api.propforce.io/api/send \
   -H 'content-type: application/json' \
   --data '{"code":"test-code-123456","app":"WhatsApp","title":"Hi","body":"It works"}'
 ```
+
+## Browser receiver (`/receive`)
+
+A browser can receive instead of a phone. The page shows an 8-digit code (10 minutes,
+one use); the sender swaps it through `/api/pair` for a send-only `w_` key; nothing is
+delivered until someone presses **Allow** on the page. Content goes out by Web Push and
+is not stored. If the browser has no push, it waits in Redis for at most 2 minutes and
+only while the page is open. `lib/web.js` explains the security model. The Web Push key
+pair is created on first use and kept in Redis (`web:vapid`); deleting it breaks every
+existing browser subscription until its page is opened again.

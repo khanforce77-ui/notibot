@@ -1,0 +1,74 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>NotiBot Receiver</title>
+<link rel="manifest" href="/receive.webmanifest">
+<link rel="icon" href="/receive-icon.png">
+<link rel="apple-touch-icon" href="/receive-icon.png">
+<link rel="stylesheet" href="/receive.css">
+</head>
+<body>
+<header>
+  <img src="/receive-icon.png" alt="" width="40" height="40">
+  <strong>NotiBot</strong>
+  <span id="state" class="state" hidden></span>
+</header>
+
+<main>
+  <p id="error" class="error" role="alert" hidden></p>
+
+  <section id="welcome" hidden>
+    <h1>See your phone's notifications here</h1>
+    <p>No app needed on this device. Get a code, then type it in the NotiBot app on your Android phone.</p>
+    <button id="start" class="primary">Get a code</button>
+    <p class="small">Your browser will ask to show notifications. Choose Allow, so they arrive even when this page is closed.</p>
+    <p class="small">Connect only phones that belong to you, and use a device that only you use. Notifications can include private messages and one-time codes.</p>
+  </section>
+
+  <section id="requests" aria-live="polite"></section>
+
+  <section id="pairing" hidden>
+    <h2>Type this code in the NotiBot app</h2>
+    <p id="code" class="code" aria-live="polite"></p>
+    <p id="left" class="small"></p>
+    <ol>
+      <li>Open NotiBot on the phone that has the notifications.</li>
+      <li>Choose to send from that phone, and type the code.</li>
+      <li>Come back here and press Allow.</li>
+    </ol>
+    <button id="fresh">New code</button>
+    <button id="hide">Close</button>
+  </section>
+
+  <section id="live" class="note" hidden>
+    <p id="liveText"></p>
+    <button id="enable">Turn on notifications</button>
+  </section>
+
+  <section id="feed" hidden>
+    <div class="row">
+      <h2>Notifications</h2>
+      <button id="clear" class="quiet">Clear</button>
+    </div>
+    <p id="empty" class="empty">Nothing yet. New notifications from your phone will appear here.</p>
+    <ul id="items"></ul>
+  </section>
+
+  <section id="phones" hidden>
+    <h2>Connected phones</h2>
+    <ul id="links"></ul>
+    <div class="actions">
+      <button id="add">Connect a phone</button>
+      <button id="test">Send a test</button>
+      <button id="forget" class="danger">Disconnect this browser</button>
+    </div>
+    <p id="notice" class="small" role="status"></p>
+  </section>
+</main>
+<footer><a href="/privacy">Privacy policy</a></footer>
+<script src="/receive-db.js"></script>
+<script src="/receive.js"></script>
+</body>
+</html>

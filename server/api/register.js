@@ -5,6 +5,7 @@
 
 import { addReceiver } from '../lib/store.js';
 import { readJson, requireSecret, isValidCode } from '../lib/http.js';
+import { isWebKey } from '../lib/web.js';
 import { isReceiverKey, isSendKey, sendKeyFor } from '../lib/keys.js';
 
 export default async function handler(req, res) {
@@ -19,7 +20,7 @@ export default async function handler(req, res) {
     const code = isReceiverKey(receiverKey) ? sendKeyFor(receiverKey) : oldCode;
     // A send key only allows sending. Accepting it here would let the sender's side
     // read what other phones send, so a receiver must prove it has the receiver key.
-    if (!isValidCode(code) || (code === oldCode && isSendKey(oldCode))) {
+    if (!isValidCode(code) || (code === oldCode && (isSendKey(oldCode) || isWebKey(oldCode.trim())))) {
       res.status(400).json({ ok: false, error: 'Invalid pairing code' });
       return;
     }

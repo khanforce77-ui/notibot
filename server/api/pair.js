@@ -16,6 +16,7 @@ import {
 } from '../lib/store.js';
 import { sendToToken } from '../lib/fcm.js';
 import { readJson, requireSecret, isValidFcmToken } from '../lib/http.js';
+import { isWebKey, senderReady } from '../lib/web.js';
 import { isReceiverKey, isSendKey, sendKeyFor } from '../lib/keys.js';
 
 const PIN_TTL = 10 * 60;
@@ -78,6 +79,13 @@ export default async function handler(req, res) {
     }
 
     if (action === 'done') {
+      if (isWebKey(body.code)) {
+        // A browser receiver: the person there now sees this phone and approves it.
+        if (await senderReady(body.code, cleanName(body.name))) {
+          return res.status(200).json({ ok: true, pending: true });
+        }
+        return fail(404, 'No paired receiver for this code');
+      }
       if (!isSendKey(body.code)) return fail(400, 'Invalid code');
       const code = body.code.trim();
       const tokens = await getReceivers(code);
