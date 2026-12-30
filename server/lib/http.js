@@ -19,7 +19,7 @@ export async function readJson(req) {
 // request must send the same value in the "x-app-secret" header. This is a
 // light anti-abuse measure — the real access control is the pairing code.
 export function requireSecret(req, res) {
-  const expected = process.env.APP_SECRET;
+  const expected = process.env.APP_SECRET; // optional shared secret
   if (!expected) return true;
   const got = req.headers['x-app-secret'];
   if (got === expected) return true;

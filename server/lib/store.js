@@ -4,8 +4,11 @@
 // Both are shown on the Upstash database page ("REST API" section),
 // or injected automatically if you add Upstash via the Vercel Marketplace.
 
-const URL = process.env.UPSTASH_REDIS_REST_URL;
-const TOKEN = process.env.UPSTASH_REDIS_REST_TOKEN;
+// Accept either the Upstash native names or the Vercel KV / Marketplace names
+// (KV_REST_API_URL / KV_REST_API_TOKEN), so the Vercel "Add Upstash" flow works
+// with no extra configuration.
+const URL = process.env.UPSTASH_REDIS_REST_URL || process.env.KV_REST_API_URL;
+const TOKEN = process.env.UPSTASH_REDIS_REST_TOKEN || process.env.KV_REST_API_TOKEN;
 
 function assertConfig() {
   if (!URL || !TOKEN) {
