@@ -20,15 +20,15 @@ public class PaywallActivity extends Activity implements BillingManager.Listener
     private TextView statusTv;
     private Button dayBtn, weekBtn, monthBtn, moveBtn, manageBtn;
     private LinearLayout subCard;
-    private TextView subText;
+    private TextView subText, titleTv, introTv;
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
 
         Ui u = new Ui(this, this::finish);
-        u.title("Choose a plan");
-        u.text(u.root, "The first " + Entitlement.FREE_LIMIT + " notifications are free. Pick a "
+        titleTv = u.title("Choose a plan");
+        introTv = u.text(u.root, "The first " + Entitlement.FREE_LIMIT + " notifications are free. Pick a "
                 + "plan on this phone to keep them coming.", 16, Ui.GREY, 8);
         statusTv = u.bold(u.root, "", 16, Ui.INK, 14);
 
@@ -113,6 +113,8 @@ public class PaywallActivity extends Activity implements BillingManager.Listener
                 + "will stop there.");
         moveBtn.setVisibility(elsewhere ? View.VISIBLE : View.GONE);
         moveBtn.setText("Use it on this phone");
+        titleTv.setText(here ? "Your plan" : "Choose a plan");
+        introTv.setVisibility(here ? View.GONE : View.VISIBLE);
         // Nobody should pay for a second plan by accident.
         show(dayBtn, !here);
         show(weekBtn, !here && !elsewhere);
