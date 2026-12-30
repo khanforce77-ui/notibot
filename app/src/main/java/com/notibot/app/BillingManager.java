@@ -99,8 +99,8 @@ public class BillingManager implements PurchasesUpdatedListener {
                 .setProductType(BillingClient.ProductType.INAPP).build());
         QueryProductDetailsParams inapp = QueryProductDetailsParams.newBuilder()
                 .setProductList(list).build();
-        client.queryProductDetailsAsync(inapp, (res, details) -> {
-            for (ProductDetails pd : details) products.put(pd.getProductId(), pd);
+        client.queryProductDetailsAsync(inapp, (res, result) -> {
+            for (ProductDetails pd : result.getProductDetailsList()) products.put(pd.getProductId(), pd);
             notifyUi();
         });
 
@@ -113,8 +113,8 @@ public class BillingManager implements PurchasesUpdatedListener {
                 .setProductType(BillingClient.ProductType.SUBS).build());
         QueryProductDetailsParams subParams = QueryProductDetailsParams.newBuilder()
                 .setProductList(subs).build();
-        client.queryProductDetailsAsync(subParams, (res, details) -> {
-            for (ProductDetails pd : details) products.put(pd.getProductId(), pd);
+        client.queryProductDetailsAsync(subParams, (res, result) -> {
+            for (ProductDetails pd : result.getProductDetailsList()) products.put(pd.getProductId(), pd);
             notifyUi();
         });
     }

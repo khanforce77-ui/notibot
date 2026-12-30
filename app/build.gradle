@@ -49,7 +49,7 @@ android {
 }
 
 dependencies {
-    implementation 'com.android.billingclient:billing:7.1.1'
+    implementation 'com.android.billingclient:billing:9.2.1'
 
     // Firebase Cloud Messaging (receive pushes on the paired phone).
     implementation platform('com.google.firebase:firebase-bom:33.7.0')
