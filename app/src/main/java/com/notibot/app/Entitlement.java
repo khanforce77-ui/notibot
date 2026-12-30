@@ -3,6 +3,13 @@ package com.notibot.app;
 import android.content.Context;
 import android.content.SharedPreferences;
 
+import java.io.File;
+import java.io.IOException;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.util.List;
+import java.util.UUID;
+
 /** Tracks the free quota and premium entitlement (day pass / subscription). */
 public class Entitlement {
 
@@ -58,6 +65,40 @@ public class Entitlement {
         SharedPreferences.Editor e = sp(c).edit().putBoolean(K_SUB, v);
         if (v) e.putBoolean(K_LOCK_NOTIFIED, false);
         e.apply();
+    }
+
+    /** The Google account has a subscription, but it is in use on another phone. */
+    public static boolean subElsewhere(Context c) { return sp(c).getBoolean("sub_elsewhere", false); }
+
+    /**
+     * Applies what Google Play said about subscriptions. One subscription works on one phone;
+     * "move" takes it over from the other one. Call from a background thread.
+     */
+    static synchronized void applySubscriptions(Context c, List<String> purchaseTokens, boolean move) {
+        boolean here = false, elsewhere = false;
+        for (String token : purchaseTokens) {
+            Relay.Result r = Relay.plan(c, token, move);
+            // Someone who paid is never locked out because our server could not answer.
+            if (!r.ok() ? !subElsewhere(c) : r.body.optBoolean("here", true)) here = true;
+            else elsewhere = true;
+        }
+        sp(c).edit().putBoolean("sub_elsewhere", elsewhere && !here).commit();
+        setSubActive(c, here);
+    }
+
+    /** A random name for this phone. Kept out of backups, so a new phone gets its own. */
+    static synchronized String phoneId(Context c) {
+        File f = new File(c.getNoBackupFilesDir(), "phone-id");
+        try {
+            if (f.length() > 0) {
+                return new String(Files.readAllBytes(f.toPath()), StandardCharsets.UTF_8);
+            }
+            String id = UUID.randomUUID().toString();
+            Files.write(f.toPath(), id.getBytes(StandardCharsets.UTF_8));
+            return id;
+        } catch (IOException e) {
+            return "";
+        }
     }
 
     /** True at most once per interval; used to limit checks with Google Play. */

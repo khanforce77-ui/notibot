@@ -241,6 +241,8 @@ public class FlowTest {
     public void plansScreen() throws Exception {
         ActivityController<PaywallActivity> p = Robolectric.buildActivity(PaywallActivity.class).setup();
         assertNotNull(find(p.get().getWindow().getDecorView(), "10 of 10 free"));
+        assertNotNull(find(p.get().getWindow().getDecorView(), "Monthly"));
+        assertNull(find(p.get().getWindow().getDecorView(), "Cancel or manage"));
         shot(p.get(), "9-plans");
     }
 
@@ -266,6 +268,39 @@ public class FlowTest {
             v.layout(0, 0, w, v.getMeasuredHeight());
             save(v, "note-" + i);
         }
+    }
+
+    @Test
+    public void oneSubscriptionWorksOnOnePhone() throws Exception {
+        List<String> bought = java.util.Collections.singletonList("purchase-token-" + System.nanoTime());
+        File id = new File(app.getNoBackupFilesDir(), "phone-id");
+        Entitlement.applySubscriptions(app, bought, true); // bought on the first phone
+        assertTrue(Entitlement.subActive(app));
+        shotPlans("9b-plans-subscribed", "Cancel or manage subscription");
+
+        String first = Entitlement.phoneId(app);
+        assertTrue(id.delete()); // from here on this is the second phone
+        assertNotEquals(first, Entitlement.phoneId(app));
+        Entitlement.applySubscriptions(app, bought, false);
+        assertFalse(Entitlement.subActive(app));
+        assertTrue(Entitlement.subElsewhere(app));
+        shotPlans("9c-plans-elsewhere", "Use it on this phone");
+        Entitlement.applySubscriptions(app, bought, true); // moved
+        assertTrue(Entitlement.subActive(app));
+        assertFalse(Entitlement.subElsewhere(app));
+
+        java.nio.file.Files.write(id.toPath(), first.getBytes()); // the first phone again
+        Entitlement.applySubscriptions(app, bought, false);
+        assertFalse(Entitlement.subActive(app));
+        Entitlement.applySubscriptions(app, new java.util.ArrayList<>(), false); // it ended
+        assertFalse(Entitlement.subElsewhere(app));
+    }
+
+    private void shotPlans(String name, String mustShow) throws Exception {
+        ActivityController<PaywallActivity> p = Robolectric.buildActivity(PaywallActivity.class).setup();
+        assertNotNull(find(p.get().getWindow().getDecorView(), mustShow));
+        assertNull(find(p.get().getWindow().getDecorView(), "Monthly"));
+        shot(p.get(), name);
     }
 
     // ---- helpers ----

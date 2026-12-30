@@ -5,6 +5,7 @@ import { call, clock, db, fcm, pushes } from './helpers.js';
 const pair = (await import('../api/pair.js')).default;
 const send = (await import('../api/send.js')).default;
 const register = (await import('../api/register.js')).default;
+const planApi = (await import('../api/plan.js')).default;
 const { clip } = await import('../lib/fcm.js');
 
 const RK = 'R'.repeat(43);
@@ -104,4 +105,17 @@ test('long texts fit, and only a dead token is removed', async () => {
   fcm.reply = () => new Response('{"error":{"details":[{"errorCode":"UNREGISTERED"}]}}', { status: 404 });
   await call(send, { code, body: 'x' });
   assert.equal((await call(send, { code, body: 'x' })).status, 404);
+});
+
+test('one subscription works on one phone until it is moved', async () => {
+  const plan = 'p'.repeat(43), a = 'phone-a-'.repeat(4), b = 'phone-b-'.repeat(4);
+  const ask = async (phone, move) => (await call(planApi, { plan, phone, move })).here;
+  assert.equal(await ask(a), true);
+  assert.equal(await ask(b), false);
+  assert.equal(await ask(a), true);
+  assert.equal(await ask(b, true), true);
+  assert.equal(await ask(a), false);
+  clock.now += 41 * DAY; // phone b is gone for good
+  assert.equal(await ask(a), true);
+  assert.equal((await call(planApi, { plan: 'raw-token', phone: a })).status, 400);
 });

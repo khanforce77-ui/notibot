@@ -4,7 +4,7 @@ import http from 'node:http';
 import { pushes } from './helpers.js';
 
 const routes = {};
-for (const n of ['pair', 'send', 'register']) routes[`/api/${n}`] = (await import(`../api/${n}.js`)).default;
+for (const n of ['pair', 'send', 'register', 'plan']) routes[`/api/${n}`] = (await import(`../api/${n}.js`)).default;
 
 http.createServer(async (req, res) => {
   res.status = (s) => { res.statusCode = s; return res; };

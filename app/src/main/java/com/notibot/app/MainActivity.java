@@ -85,6 +85,7 @@ public class MainActivity extends Activity {
         // but must not wipe a half-typed code.
         if (!ENTER.equals(screen) || findViewById(R.id.code_input) == null) render();
         refreshReceiver();
+        BillingManager.refreshIfOld(this);
     }
 
     @Override
@@ -478,10 +479,14 @@ public class MainActivity extends Activity {
             u.bold(plan, "Premium is on", 17, Ui.INK, 0);
             u.text(plan, Entitlement.subActive(this) ? "Subscription active"
                     : "Day pass active", 15, Ui.GREY, 4);
-            u.secondary(plan, "See plans", 12, this::openPlans);
+            u.secondary(plan, Entitlement.subActive(this) ? "Cancel or manage subscription"
+                    : "See plans", 12, this::openPlans);
         } else {
             u.bold(plan, Entitlement.remainingFree(this) + " of " + Entitlement.FREE_LIMIT
                     + " free notifications left", 17, Ui.INK, 0);
+            if (Entitlement.subElsewhere(this)) {
+                u.text(plan, "Your subscription is in use on another phone.", 15, Ui.GREY, 4);
+            }
             if (Entitlement.isLocked(this)) u.primary(plan, "See plans", 12, this::openPlans);
             else u.secondary(plan, "See plans", 12, this::openPlans);
         }

@@ -3,6 +3,7 @@ package com.notibot.app;
 import android.content.Context;
 import android.os.Build;
 import android.provider.Settings;
+import android.util.Base64;
 
 import org.json.JSONException;
 import org.json.JSONObject;
@@ -14,6 +15,8 @@ import java.io.OutputStream;
 import java.net.HttpURLConnection;
 import java.net.URL;
 import java.nio.charset.StandardCharsets;
+import java.security.MessageDigest;
+import java.security.NoSuchAlgorithmException;
 
 /** Talks to the NotiBot server (see server/api). Call from a background thread. */
 public class Relay {
@@ -66,6 +69,19 @@ public class Relay {
                 : post("/api/register", "receiverKey", key, "fcmToken", fcmToken);
     }
 
+    /** Asks whether this phone may use the subscription; see server/api/plan.js. */
+    static Result plan(Context c, String purchaseToken, boolean move) {
+        try {
+            byte[] h = MessageDigest.getInstance("SHA-256")
+                    .digest(purchaseToken.getBytes(StandardCharsets.UTF_8));
+            return post("/api/plan",
+                    "plan", Base64.encodeToString(h, Base64.URL_SAFE | Base64.NO_PADDING | Base64.NO_WRAP),
+                    "phone", Entitlement.phoneId(c), "move", move);
+        } catch (NoSuchAlgorithmException e) {
+            return new Result();
+        }
+    }
+
     public static Result send(Context c, String app, String title, String body) {
         return send(c, app, title, body, "");
     }
@@ -90,12 +106,12 @@ public class Relay {
         return n == null || n.trim().isEmpty() ? Build.MODEL : n.trim();
     }
 
-    private static Result post(String path, String... fields) {
+    private static Result post(String path, Object... fields) {
         Result r = new Result();
         HttpURLConnection c = null;
         try {
             JSONObject b = new JSONObject();
-            for (int i = 0; i < fields.length; i += 2) b.put(fields[i], fields[i + 1]);
+            for (int i = 0; i < fields.length; i += 2) b.put((String) fields[i], fields[i + 1]);
             c = (HttpURLConnection) new URL(BuildConfig.RELAY_URL + path).openConnection();
             c.setConnectTimeout(15000);
             c.setReadTimeout(20000);

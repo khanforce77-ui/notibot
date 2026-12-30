@@ -21,9 +21,12 @@ import com.android.billingclient.api.QueryProductDetailsParams;
 import com.android.billingclient.api.QueryPurchasesParams;
 
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
 
 /**
  * Google Play Billing wrapper.
@@ -37,6 +40,8 @@ public class BillingManager implements PurchasesUpdatedListener {
     public interface Listener {
         void onBillingChanged();
     }
+
+    private static final ExecutorService EXEC = Executors.newSingleThreadExecutor();
 
     private final Context appCtx;
     private final Listener listener;
@@ -75,9 +80,10 @@ public class BillingManager implements PurchasesUpdatedListener {
     static void refreshIfOld(Context c) {
         boolean locked = Entitlement.isLocked(c);
         if (!locked && !Entitlement.subActive(c)) return;
-        if (!Entitlement.checkDue(c, (locked ? 1 : 12) * 60 * 60 * 1000L)) return;
+        if (!Entitlement.checkDue(c, 60 * 60 * 1000L)) return;
+        Context app = c.getApplicationContext();
         new Handler(Looper.getMainLooper()).post(() -> {
-            BillingManager b = new BillingManager(c, null);
+            BillingManager b = new BillingManager(app, null);
             b.start();
             new Handler(Looper.getMainLooper()).postDelayed(b::stop, 30_000);
         });
@@ -136,17 +142,18 @@ public class BillingManager implements PurchasesUpdatedListener {
         });
     }
 
-    public void buy(Activity activity, String productId) {
-        if (client == null) return;
+    /** Returns false if Google Play is not ready yet. */
+    public boolean buy(Activity activity, String productId) {
+        if (client == null) return false;
         ProductDetails pd = products.get(productId);
-        if (pd == null) return;
+        if (pd == null) return false;
 
         BillingFlowParams.ProductDetailsParams.Builder pb =
                 BillingFlowParams.ProductDetailsParams.newBuilder().setProductDetails(pd);
 
         if (!Entitlement.DAY_PASS.equals(productId)) {
             List<ProductDetails.SubscriptionOfferDetails> offers = pd.getSubscriptionOfferDetails();
-            if (offers == null || offers.isEmpty()) return;
+            if (offers == null || offers.isEmpty()) return false;
             pb.setOfferToken(offers.get(0).getOfferToken());
         }
 
@@ -154,7 +161,8 @@ public class BillingManager implements PurchasesUpdatedListener {
         params.add(pb.build());
         BillingFlowParams flow = BillingFlowParams.newBuilder()
                 .setProductDetailsParamsList(params).build();
-        client.launchBillingFlow(activity, flow);
+        return client.launchBillingFlow(activity, flow).getResponseCode()
+                == BillingClient.BillingResponseCode.OK;
     }
 
     @Override
@@ -179,7 +187,9 @@ public class BillingManager implements PurchasesUpdatedListener {
                     .setPurchaseToken(p.getPurchaseToken()).build();
             client.consumeAsync(cp, (r, token) -> { });
         } else {
+            // Just bought here, so it belongs to this phone.
             Entitlement.setSubActive(appCtx, true);
+            applySubscriptions(Collections.singletonList(p.getPurchaseToken()), true);
             if (client != null && !p.isAcknowledged()) {
                 AcknowledgePurchaseParams ap = AcknowledgePurchaseParams.newBuilder()
                         .setPurchaseToken(p.getPurchaseToken()).build();
@@ -193,7 +203,12 @@ public class BillingManager implements PurchasesUpdatedListener {
      * Re-check purchases with Google Play: active subscriptions, and day passes that
      * were paid for but never unlocked (for example the app closed during the purchase).
      */
-    public void refreshPurchases() {
+    public void refreshPurchases() { refreshPurchases(false); }
+
+    /** Takes the subscription over from the phone that uses it now. */
+    void moveSubscriptionHere() { refreshPurchases(true); }
+
+    private void refreshPurchases(boolean move) {
         BillingClient client = this.client;
         if (client == null || !client.isReady()) return;
         client.queryPurchasesAsync(
@@ -207,22 +222,25 @@ public class BillingManager implements PurchasesUpdatedListener {
                 (res, purchases) -> {
                     // an error says nothing about the subscription, so keep the last known state
                     if (res.getResponseCode() != BillingClient.BillingResponseCode.OK) return;
-                    boolean active = false;
-                    if (purchases != null) {
-                        for (Purchase p : purchases) {
-                            if (p.getPurchaseState() == Purchase.PurchaseState.PURCHASED) {
-                                active = true;
-                                if (!p.isAcknowledged()) {
-                                    AcknowledgePurchaseParams ap = AcknowledgePurchaseParams.newBuilder()
-                                            .setPurchaseToken(p.getPurchaseToken()).build();
-                                    client.acknowledgePurchase(ap, r -> { });
-                                }
-                            }
+                    List<String> tokens = new ArrayList<>();
+                    for (Purchase p : purchases) {
+                        if (p.getPurchaseState() != Purchase.PurchaseState.PURCHASED) continue;
+                        tokens.add(p.getPurchaseToken());
+                        if (!p.isAcknowledged()) {
+                            AcknowledgePurchaseParams ap = AcknowledgePurchaseParams.newBuilder()
+                                    .setPurchaseToken(p.getPurchaseToken()).build();
+                            client.acknowledgePurchase(ap, r -> { });
                         }
                     }
-                    Entitlement.setSubActive(appCtx, active);
-                    notifyUi();
+                    applySubscriptions(tokens, move);
                 });
+    }
+
+    private void applySubscriptions(List<String> tokens, boolean move) {
+        EXEC.submit(() -> {
+            Entitlement.applySubscriptions(appCtx, tokens, move);
+            notifyUi();
+        });
     }
 
     private void notifyUi() {
