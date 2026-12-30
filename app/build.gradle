@@ -6,19 +6,39 @@ plugins {
 
 android {
     namespace 'com.notibot.app'
-    compileSdk 35
+    compileSdk 36
 
     defaultConfig {
         applicationId "com.notibot.app"
         minSdk 26
-        targetSdk 35
+        targetSdk 36
         versionCode 1
         versionName "1.0"
+    }
+
+    // Release signing. Values come from environment variables set by CI
+    // (or a local keystore). If no keystore is present, the release build
+    // is left unsigned so debug/local builds still work.
+    def ksPath = System.getenv("KEYSTORE_FILE")
+    def hasKeystore = ksPath != null && !ksPath.isEmpty() && file(ksPath).exists()
+
+    signingConfigs {
+        release {
+            if (hasKeystore) {
+                storeFile file(ksPath)
+                storePassword System.getenv("KEYSTORE_PASSWORD")
+                keyAlias System.getenv("KEY_ALIAS")
+                keyPassword System.getenv("KEY_PASSWORD")
+            }
+        }
     }
 
     buildTypes {
         release {
             minifyEnabled false
+            if (hasKeystore) {
+                signingConfig signingConfigs.release
+            }
         }
     }
 

@@ -19,3 +19,8 @@ node_modules/
 .vercel/
 .env
 .env.local
+
+# Signing keys — never commit
+*.jks
+*.keystore
+keystore-credentials.txt

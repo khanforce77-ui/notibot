@@ -172,9 +172,15 @@ public class MainActivity extends Activity {
 
     private View disclosure() {
         TextView t = new TextView(this);
-        t.setText("This app reads your notifications and sends them ONLY to your own Telegram bot. "
-                + "No data is sent to any server or third party. You can turn forwarding off or "
-                + "revoke notification access anytime.");
+        t.setText("This app reads your notifications and forwards them where you choose:\n\n"
+                + "\u2022 Telegram mode: notifications go ONLY to your own Telegram bot. "
+                + "No third-party server is involved.\n\n"
+                + "\u2022 Pairing mode: notification text is relayed through this app's "
+                + "server and Google (FCM) to deliver the push to your paired phone. "
+                + "It is passed through to deliver the message, not kept. Your push token "
+                + "and pairing code are stored on the server (about 30 days) so pushes can "
+                + "reach the right phone.\n\n"
+                + "You can turn forwarding off or revoke notification access anytime.");
         t.setTextSize(13);
         t.setTextColor(0xFFCCCCCC);
         GradientDrawable bg = new GradientDrawable();
