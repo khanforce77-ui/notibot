@@ -1,0 +1,201 @@
+package com.notibot.app;
+
+import android.app.Activity;
+import android.content.Context;
+
+import androidx.annotation.NonNull;
+
+import com.android.billingclient.api.AcknowledgePurchaseParams;
+import com.android.billingclient.api.BillingClient;
+import com.android.billingclient.api.BillingClientStateListener;
+import com.android.billingclient.api.BillingFlowParams;
+import com.android.billingclient.api.BillingResult;
+import com.android.billingclient.api.ConsumeParams;
+import com.android.billingclient.api.PendingPurchasesParams;
+import com.android.billingclient.api.ProductDetails;
+import com.android.billingclient.api.Purchase;
+import com.android.billingclient.api.PurchasesUpdatedListener;
+import com.android.billingclient.api.QueryProductDetailsParams;
+import com.android.billingclient.api.QueryPurchasesParams;
+
+import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.List;
+import java.util.Map;
+
+/**
+ * Google Play Billing wrapper.
+ * Products (create these in Play Console with the SAME IDs):
+ *   - day_pass : one-time product (consumable) -> unlocks 24 hours
+ *   - weekly   : subscription
+ *   - monthly  : subscription
+ */
+public class BillingManager implements PurchasesUpdatedListener {
+
+    public interface Listener {
+        void onBillingChanged();
+    }
+
+    private final Context appCtx;
+    private final Listener listener;
+    private BillingClient client;
+    private final Map<String, ProductDetails> products = new HashMap<>();
+
+    public BillingManager(Context ctx, Listener listener) {
+        this.appCtx = ctx.getApplicationContext();
+        this.listener = listener;
+    }
+
+    public void start() {
+        client = BillingClient.newBuilder(appCtx)
+                .setListener(this)
+                .enablePendingPurchases(
+                        PendingPurchasesParams.newBuilder().enableOneTimeProducts().build())
+                .build();
+        client.startConnection(new BillingClientStateListener() {
+            @Override
+            public void onBillingSetupFinished(@NonNull BillingResult result) {
+                if (result.getResponseCode() == BillingClient.BillingResponseCode.OK) {
+                    queryProducts();
+                    refreshPurchases();
+                }
+            }
+
+            @Override
+            public void onBillingServiceDisconnected() { /* will retry on next start() */ }
+        });
+    }
+
+    public void stop() {
+        if (client != null) {
+            try { client.endConnection(); } catch (Exception ignored) { }
+            client = null;
+        }
+    }
+
+    public String priceOf(String productId) {
+        ProductDetails pd = products.get(productId);
+        if (pd == null) return "";
+        try {
+            if (Entitlement.DAY_PASS.equals(productId)) {
+                ProductDetails.OneTimePurchaseOfferDetails o = pd.getOneTimePurchaseOfferDetails();
+                return o == null ? "" : o.getFormattedPrice();
+            } else {
+                List<ProductDetails.SubscriptionOfferDetails> offers = pd.getSubscriptionOfferDetails();
+                if (offers == null || offers.isEmpty()) return "";
+                List<ProductDetails.PricingPhase> phases =
+                        offers.get(0).getPricingPhases().getPricingPhaseList();
+                return phases.isEmpty() ? "" : phases.get(0).getFormattedPrice();
+            }
+        } catch (Exception e) {
+            return "";
+        }
+    }
+
+    private void queryProducts() {
+        List<QueryProductDetailsParams.Product> list = new ArrayList<>();
+        list.add(QueryProductDetailsParams.Product.newBuilder()
+                .setProductId(Entitlement.DAY_PASS)
+                .setProductType(BillingClient.ProductType.INAPP).build());
+        QueryProductDetailsParams inapp = QueryProductDetailsParams.newBuilder()
+                .setProductList(list).build();
+        client.queryProductDetailsAsync(inapp, (res, details) -> {
+            for (ProductDetails pd : details) products.put(pd.getProductId(), pd);
+            notifyUi();
+        });
+
+        List<QueryProductDetailsParams.Product> subs = new ArrayList<>();
+        subs.add(QueryProductDetailsParams.Product.newBuilder()
+                .setProductId(Entitlement.SUB_WEEKLY)
+                .setProductType(BillingClient.ProductType.SUBS).build());
+        subs.add(QueryProductDetailsParams.Product.newBuilder()
+                .setProductId(Entitlement.SUB_MONTHLY)
+                .setProductType(BillingClient.ProductType.SUBS).build());
+        QueryProductDetailsParams subParams = QueryProductDetailsParams.newBuilder()
+                .setProductList(subs).build();
+        client.queryProductDetailsAsync(subParams, (res, details) -> {
+            for (ProductDetails pd : details) products.put(pd.getProductId(), pd);
+            notifyUi();
+        });
+    }
+
+    public void buy(Activity activity, String productId) {
+        if (client == null) return;
+        ProductDetails pd = products.get(productId);
+        if (pd == null) return;
+
+        BillingFlowParams.ProductDetailsParams.Builder pb =
+                BillingFlowParams.ProductDetailsParams.newBuilder().setProductDetails(pd);
+
+        if (!Entitlement.DAY_PASS.equals(productId)) {
+            List<ProductDetails.SubscriptionOfferDetails> offers = pd.getSubscriptionOfferDetails();
+            if (offers == null || offers.isEmpty()) return;
+            pb.setOfferToken(offers.get(0).getOfferToken());
+        }
+
+        List<BillingFlowParams.ProductDetailsParams> params = new ArrayList<>();
+        params.add(pb.build());
+        BillingFlowParams flow = BillingFlowParams.newBuilder()
+                .setProductDetailsParamsList(params).build();
+        client.launchBillingFlow(activity, flow);
+    }
+
+    @Override
+    public void onPurchasesUpdated(@NonNull BillingResult result, List<Purchase> purchases) {
+        if (result.getResponseCode() == BillingClient.BillingResponseCode.OK && purchases != null) {
+            for (Purchase p : purchases) handlePurchase(p);
+        }
+    }
+
+    private void handlePurchase(Purchase p) {
+        if (p.getPurchaseState() != Purchase.PurchaseState.PURCHASED) return;
+
+        boolean isDayPass = p.getProducts().contains(Entitlement.DAY_PASS);
+
+        if (isDayPass) {
+            Entitlement.grantDayPass(appCtx);
+            // consume so it can be bought again next day
+            ConsumeParams cp = ConsumeParams.newBuilder()
+                    .setPurchaseToken(p.getPurchaseToken()).build();
+            client.consumeAsync(cp, (r, token) -> { });
+        } else {
+            Entitlement.setSubActive(appCtx, true);
+            if (!p.isAcknowledged()) {
+                AcknowledgePurchaseParams ap = AcknowledgePurchaseParams.newBuilder()
+                        .setPurchaseToken(p.getPurchaseToken()).build();
+                client.acknowledgePurchase(ap, r -> { });
+            }
+        }
+        notifyUi();
+    }
+
+    /** Re-check active subscriptions (call on app start). */
+    public void refreshPurchases() {
+        if (client == null) return;
+        client.queryPurchasesAsync(
+                QueryPurchasesParams.newBuilder().setProductType(BillingClient.ProductType.SUBS).build(),
+                (res, purchases) -> {
+                    boolean active = false;
+                    if (purchases != null) {
+                        for (Purchase p : purchases) {
+                            if (p.getPurchaseState() == Purchase.PurchaseState.PURCHASED) {
+                                active = true;
+                                if (!p.isAcknowledged()) {
+                                    AcknowledgePurchaseParams ap = AcknowledgePurchaseParams.newBuilder()
+                                            .setPurchaseToken(p.getPurchaseToken()).build();
+                                    client.acknowledgePurchase(ap, r -> { });
+                                }
+                            }
+                        }
+                    }
+                    Entitlement.setSubActive(appCtx, active);
+                    notifyUi();
+                });
+    }
+
+    private void notifyUi() {
+        if (listener != null) {
+            try { listener.onBillingChanged(); } catch (Exception ignored) { }
+        }
+    }
+}
