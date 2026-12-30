@@ -29,5 +29,18 @@
         }
       ]
     }
+  ],
+  "redirects": [
+    {
+      "source": "/",
+      "has": [
+        {
+          "type": "host",
+          "value": "receive.propforce.io"
+        }
+      ],
+      "destination": "/receive",
+      "permanent": false
+    }
   ]
 }
