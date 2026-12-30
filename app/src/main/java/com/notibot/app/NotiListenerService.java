@@ -6,20 +6,17 @@ import android.content.pm.PackageManager;
 import android.os.Bundle;
 import android.service.notification.NotificationListenerService;
 import android.service.notification.StatusBarNotification;
-import android.text.TextUtils;
 
-import java.text.SimpleDateFormat;
-import java.util.Date;
 import java.util.LinkedHashMap;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Set;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 
 public class NotiListenerService extends NotificationListenerService {
 
     private final ExecutorService exec = Executors.newSingleThreadExecutor();
-    private final SimpleDateFormat time = new SimpleDateFormat("HH:mm:ss", Locale.US);
 
     // small dedup cache: key -> last-sent time
     private final LinkedHashMap<String, Long> recent =
@@ -40,28 +37,21 @@ public class NotiListenerService extends NotificationListenerService {
     private void handle(StatusBarNotification sbn) {
         if (sbn == null) return;
         if (!Prefs.consented(this)) return; // no consent, no access
-        if (!Prefs.enabled(this)) return;
+        if (!Prefs.isSender(this) || !Prefs.enabled(this)) return;
 
         final String pkg = sbn.getPackageName();
         if (pkg == null) return;
         if (pkg.equals(getPackageName())) return; // never forward our own notifications
 
-        // optional per-app filter
-        String filter = Prefs.filter(this);
-        if (!TextUtils.isEmpty(filter)) {
-            boolean match = false;
-            for (String part : filter.toLowerCase(Locale.US).split(",")) {
-                part = part.trim();
-                if (!part.isEmpty() && pkg.toLowerCase(Locale.US).contains(part)) {
-                    match = true;
-                    break;
-                }
-            }
-            if (!match) return;
-        }
+        if (!appChosen(pkg)) return;
 
         Notification n = sbn.getNotification();
         if (n == null) return;
+        // Music players, downloads and "3 new messages" group headers would only repeat
+        // themselves and use up free notifications. Calls are ongoing too, but wanted.
+        boolean call = Notification.CATEGORY_CALL.equals(n.category);
+        if (!call && (n.flags & (Notification.FLAG_ONGOING_EVENT
+                | Notification.FLAG_GROUP_SUMMARY)) != 0) return;
         Bundle ex = n.extras;
         if (ex == null) return;
 
@@ -84,47 +74,47 @@ public class NotiListenerService extends NotificationListenerService {
             recent.put(key, now);
         }
 
-        final String token = Prefs.token(this);
-        final String chat = Prefs.chat(this);
+        // One at a time, so the free count is right even when many arrive together.
+        exec.submit(() -> forward(appName, t, b));
+    }
 
-        // ---- Free-quota / premium gate ----
+    private void forward(String app, String title, String body) {
         boolean premium = Entitlement.dayPassActive(this) || Entitlement.subActive(this);
         if (!premium && Entitlement.count(this) >= Entitlement.FREE_LIMIT) {
-            if (!Entitlement.lockNotified(this)) {
-                Entitlement.setLockNotified(this, true);
-                exec.submit(() -> Telegram.sendMessage(token, chat,
-                        "\u26A0 NotiBot: your " + Entitlement.FREE_LIMIT
-                        + " free notifications are used up. Open NotiBot and pick a plan "
-                        + "to keep forwarding."));
-            }
+            tellLimitReached();
             return; // locked: stop forwarding
         }
-
-        StringBuilder msg = new StringBuilder();
-        msg.append("\uD83D\uDD14 ").append(appName).append("\n");
-        if (!t.isEmpty()) msg.append(t).append("\n");
-        if (!b.isEmpty()) msg.append(b).append("\n");
-        msg.append("\u23F1 ").append(time.format(new Date(now)));
-
-        final String payload = msg.toString();
-
-        // Output 1 — Telegram bot (if configured).
-        if (!token.isEmpty() && !chat.isEmpty()) {
-            exec.submit(() -> Telegram.sendMessage(token, chat, payload));
+        Relay.Result r = Relay.send(this, app, title, body);
+        // Only a notification that reached the other phone uses up a free one.
+        if (!premium && r.ok() && r.status != 202) {
+            Entitlement.incCount(this);
+            if (Entitlement.count(this) >= Entitlement.FREE_LIMIT) tellLimitReached();
         }
+    }
 
-        // Output 2 — pairing relay (if this phone is a sender).
-        if (Prefs.isSender(this)) {
-            final String url = Prefs.relayUrl(this);
-            final String code = Prefs.pairCode(this);
-            final String secret = Prefs.appSecret(this);
-            final String fApp = appName, fT = t, fB = b;
-            if (!url.isEmpty() && !code.isEmpty()) {
-                exec.submit(() -> Relay.send(url, secret, code, fApp, fT, fB));
-            }
+    /** Tells both phones once, so the notifications do not just stop. */
+    private void tellLimitReached() {
+        if (Entitlement.lockNotified(this)) return;
+        String title = "Free limit reached";
+        Relay.Result r = Relay.send(this, "NotiBot", title, "Your " + Entitlement.FREE_LIMIT
+                + " free notifications are used up. Open NotiBot on " + Relay.phoneName(this)
+                + " and pick a plan to keep going.");
+        if (r.ok()) Entitlement.setLockNotified(this, true);
+        FcmService.show(this, title, "Open NotiBot and pick a plan to keep sending.",
+                PaywallActivity.class);
+    }
+
+    private boolean appChosen(String pkg) {
+        Set<String> apps = Prefs.apps(this);
+        if (!apps.isEmpty()) return apps.contains(pkg);
+        // 1.0.x let the user type parts of package names; respect that until apps are chosen.
+        String old = Prefs.oldFilter(this).trim();
+        if (old.isEmpty()) return true;
+        for (String part : old.toLowerCase(Locale.US).split(",")) {
+            part = part.trim();
+            if (!part.isEmpty() && pkg.toLowerCase(Locale.US).contains(part)) return true;
         }
-
-        if (!premium) Entitlement.incCount(this);
+        return false;
     }
 
     private String appLabel(String pkg) {

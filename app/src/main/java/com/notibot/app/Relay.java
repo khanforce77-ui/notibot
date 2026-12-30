@@ -1,69 +1,119 @@
 package com.notibot.app;
 
+import android.content.Context;
+import android.os.Build;
+import android.provider.Settings;
+
+import org.json.JSONException;
 import org.json.JSONObject;
 
+import java.io.ByteArrayOutputStream;
+import java.io.IOException;
+import java.io.InputStream;
 import java.io.OutputStream;
 import java.net.HttpURLConnection;
 import java.net.URL;
 import java.nio.charset.StandardCharsets;
 
-/**
- * Talks to the NotiBot relay backend (Vercel).
- *   POST /api/register  { code, fcmToken }   — receiver side
- *   POST /api/send      { code, app, title, body } — sender side
- */
+/** Talks to the NotiBot server (see server/api). Call from a background thread. */
 public class Relay {
 
-    /** Registers this device's FCM token under a pairing code. Returns null on success. */
-    public static String register(String baseUrl, String secret, String code, String fcmToken) {
-        JSONObject b = new JSONObject();
-        try {
-            b.put("code", code);
-            b.put("fcmToken", fcmToken);
-        } catch (Exception e) {
-            return "Bad payload";
+    public static class Result {
+        public int status;              // 0 = the server could not be reached
+        public JSONObject body = new JSONObject();
+
+        public boolean ok() { return status >= 200 && status < 300; }
+
+        /** A sentence that can be shown to the user. */
+        public String message() {
+            if (status == 0) return "No connection. Check your internet and try again.";
+            if (status == 404 || status == 429) {
+                String e = body.optString("error");
+                if (!e.isEmpty()) return e + ".".substring(e.endsWith(".") ? 1 : 0);
+            }
+            return "Something went wrong. Please try again.";
         }
-        return post(baseUrl, "/api/register", secret, b.toString());
     }
 
-    /** Sends one notification to the paired receiver(s). Returns null on success. */
-    public static String send(String baseUrl, String secret, String code,
-                              String app, String title, String body) {
-        JSONObject b = new JSONObject();
-        try {
-            b.put("code", code);
-            b.put("app", app == null ? "" : app);
-            b.put("title", title == null ? "" : title);
-            b.put("body", body == null ? "" : body);
-        } catch (Exception e) {
-            return "Bad payload";
-        }
-        return post(baseUrl, "/api/send", secret, b.toString());
+    /** Receiver: asks for a new 8-digit code, and registers this phone at the same time. */
+    public static Result newCode(Context c, String receiverKey, String fcmToken) {
+        return post("/api/pair", "action", "new", "receiverKey", receiverKey,
+                "fcmToken", fcmToken, "name", phoneName(c));
     }
 
-    private static String post(String baseUrl, String path, String secret, String json) {
-        if (baseUrl == null || baseUrl.trim().isEmpty()) return "Relay URL missing";
-        String base = baseUrl.trim();
-        if (base.endsWith("/")) base = base.substring(0, base.length() - 1);
+    public static Result status(String receiverKey) {
+        return post("/api/pair", "action", "status", "receiverKey", receiverKey);
+    }
+
+    public static Result stopReceiving(String receiverKey, String fcmToken) {
+        return post("/api/pair", "action", "off", "receiverKey", receiverKey, "fcmToken", fcmToken);
+    }
+
+    /** Sender: turns the 8-digit code into the key to send with. */
+    public static Result claim(String pin) {
+        return post("/api/pair", "action", "claim", "pin", pin);
+    }
+
+    public static Result done(Context c, String code) {
+        return post("/api/pair", "action", "done", "code", code, "name", phoneName(c));
+    }
+
+    /** Receiver: keeps this phone's push token up to date. */
+    public static Result register(Context c, String fcmToken) {
+        String key = Prefs.receiverKey(c);
+        return key.isEmpty()
+                ? post("/api/register", "code", Prefs.pairCode(c), "fcmToken", fcmToken) // set up in 1.0.x
+                : post("/api/register", "receiverKey", key, "fcmToken", fcmToken);
+    }
+
+    public static Result send(Context c, String app, String title, String body) {
+        Result r = post("/api/send", "code", Prefs.pairCode(c),
+                "app", app, "title", title, "body", body);
+        String state = r.status == 404 ? "gone" : r.status == 202 ? "waiting" : r.ok() ? "" : null;
+        if (state != null && !state.equals(Prefs.peerState(c))) {
+            Prefs.get(c).edit().putString(Prefs.KEY_PEER_STATE, state).apply();
+        }
+        return r;
+    }
+
+    /** The name shown on the other phone, for example "Galaxy A54". */
+    static String phoneName(Context c) {
+        String n = Settings.Global.getString(c.getContentResolver(), Settings.Global.DEVICE_NAME);
+        return n == null || n.trim().isEmpty() ? Build.MODEL : n.trim();
+    }
+
+    private static Result post(String path, String... fields) {
+        Result r = new Result();
+        HttpURLConnection c = null;
         try {
-            HttpURLConnection c = (HttpURLConnection) new URL(base + path).openConnection();
+            JSONObject b = new JSONObject();
+            for (int i = 0; i < fields.length; i += 2) b.put(fields[i], fields[i + 1]);
+            c = (HttpURLConnection) new URL(BuildConfig.RELAY_URL + path).openConnection();
             c.setConnectTimeout(15000);
             c.setReadTimeout(20000);
             c.setRequestMethod("POST");
             c.setDoOutput(true);
             c.setRequestProperty("Content-Type", "application/json; charset=UTF-8");
-            if (secret != null && !secret.trim().isEmpty()) {
-                c.setRequestProperty("x-app-secret", secret.trim());
-            }
-            byte[] out = json.getBytes(StandardCharsets.UTF_8);
             try (OutputStream os = c.getOutputStream()) {
-                os.write(out);
+                os.write(b.toString().getBytes(StandardCharsets.UTF_8));
             }
-            int code = c.getResponseCode();
-            if (code >= 200 && code < 300) return null;
-            return "HTTP " + code;
-        } catch (Exception e) {
-            return e.getClass().getSimpleName() + ": " + e.getMessage();
+            r.status = c.getResponseCode();
+            try (InputStream in = r.ok() ? c.getInputStream() : c.getErrorStream()) {
+                r.body = new JSONObject(read(in));
+            } catch (JSONException ignored) { }
+        } catch (IOException | JSONException ignored) {
+            // status stays 0, or keeps the code the server already answered with
+        } finally {
+            if (c != null) c.disconnect();
         }
+        return r;
+    }
+
+    private static String read(InputStream in) throws IOException {
+        if (in == null) return "";
+        ByteArrayOutputStream out = new ByteArrayOutputStream();
+        byte[] buf = new byte[4096];
+        for (int n; (n = in.read(buf)) > 0; ) out.write(buf, 0, n);
+        return out.toString("UTF-8");
     }
 }

@@ -12,8 +12,14 @@ android {
         applicationId "com.notibot.app"
         minSdk 26
         targetSdk 36
-        versionCode 3
-        versionName "1.0.2"
+        versionCode 4
+        versionName "1.1.0"
+
+        // Only for testing against a local server: -PrelayUrl=http://... -PtestToken=...
+        def relayUrl = project.findProperty('relayUrl') ?: 'https://api.propforce.io'
+        buildConfigField 'String', 'RELAY_URL', "\"${relayUrl}\""
+        buildConfigField 'String', 'TEST_PUSH_TOKEN', "\"${project.findProperty('testToken') ?: ''}\""
+        manifestPlaceholders = [cleartext: relayUrl.startsWith('http://').toString()]
     }
 
     // Release signing. Values come from environment variables set by CI
@@ -42,6 +48,14 @@ android {
         }
     }
 
+    buildFeatures {
+        buildConfig true
+    }
+
+    testOptions {
+        unitTests.includeAndroidResources = true
+    }
+
     compileOptions {
         sourceCompatibility JavaVersion.VERSION_17
         targetCompatibility JavaVersion.VERSION_17
@@ -54,4 +68,7 @@ dependencies {
     // Firebase Cloud Messaging (receive pushes on the paired phone).
     implementation platform('com.google.firebase:firebase-bom:33.7.0')
     implementation 'com.google.firebase:firebase-messaging'
+
+    testImplementation 'junit:junit:4.13.2'
+    testImplementation 'org.robolectric:robolectric:4.16.1'
 }

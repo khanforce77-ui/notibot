@@ -1,16 +1,9 @@
 package com.notibot.app;
 
 import android.app.Activity;
-import android.graphics.Color;
-import android.graphics.Typeface;
-import android.graphics.drawable.GradientDrawable;
 import android.os.Bundle;
-import android.view.Gravity;
-import android.view.View;
-import android.view.ViewGroup;
 import android.widget.Button;
 import android.widget.LinearLayout;
-import android.widget.ScrollView;
 import android.widget.TextView;
 
 import java.text.SimpleDateFormat;
@@ -27,46 +20,18 @@ public class PaywallActivity extends Activity implements BillingManager.Listener
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
 
-        int pad = dp(18);
-        ScrollView scroll = new ScrollView(this);
-        scroll.setFitsSystemWindows(true);
-        LinearLayout root = new LinearLayout(this);
-        root.setOrientation(LinearLayout.VERTICAL);
-        root.setPadding(pad, pad, pad, pad);
-        scroll.addView(root);
+        Ui u = new Ui(this, this::finish);
+        u.title("Keep your notifications coming");
+        u.text(u.root, "The first " + Entitlement.FREE_LIMIT + " notifications are free. Pick a "
+                + "plan on the phone that sends.", 16, Ui.GREY, 8);
+        statusTv = u.bold(u.root, "", 16, Ui.INK, 14);
 
-        TextView h = new TextView(this);
-        h.setText("NotiBot Premium");
-        h.setTextColor(Color.parseColor("#2AABEE"));
-        h.setTextSize(26);
-        h.setTypeface(Typeface.DEFAULT_BOLD);
-        root.addView(h);
+        dayBtn = plan(u, "1 day", "Pay once. Does not renew.", Entitlement.DAY_PASS);
+        weekBtn = plan(u, "Weekly", "Renews every week until you cancel.", Entitlement.SUB_WEEKLY);
+        monthBtn = plan(u, "Monthly", "Renews every month until you cancel.", Entitlement.SUB_MONTHLY);
 
-        TextView sub = new TextView(this);
-        sub.setText("You get 10 notifications free. After that, pick a plan to keep forwarding.");
-        sub.setTextSize(14);
-        sub.setPadding(0, dp(6), 0, dp(10));
-        root.addView(sub);
-
-        statusTv = new TextView(this);
-        statusTv.setTextSize(14);
-        statusTv.setTypeface(Typeface.DEFAULT_BOLD);
-        statusTv.setPadding(0, 0, 0, dp(12));
-        root.addView(statusTv);
-
-        dayBtn = planButton(root, "1-Day Pass", "Unlock for 24 hours", v -> buy(Entitlement.DAY_PASS));
-        weekBtn = planButton(root, "Weekly", "Auto-renews every week", v -> buy(Entitlement.SUB_WEEKLY));
-        monthBtn = planButton(root, "Monthly", "Auto-renews every month", v -> buy(Entitlement.SUB_MONTHLY));
-
-        TextView note = new TextView(this);
-        note.setText("Prices and billing are handled securely by Google Play. "
-                + "Subscriptions can be cancelled anytime in the Play Store.");
-        note.setTextSize(12);
-        note.setTextColor(0xFF9A9A9A);
-        note.setPadding(0, dp(16), 0, 0);
-        root.addView(note);
-
-        setContentView(scroll);
+        u.text(u.root, "Google Play handles the payment. You can cancel a subscription at any "
+                + "time in the Play Store.", 14, Ui.GREY, 18);
 
         billing = new BillingManager(this, this);
         billing.start();
@@ -97,56 +62,35 @@ public class PaywallActivity extends Activity implements BillingManager.Listener
     private void updateUi() {
         // status
         if (Entitlement.subActive(this)) {
-            statusTv.setText("\u2705 Subscription active");
-            statusTv.setTextColor(0xFF4CAF50);
+            statusTv.setText("Subscription active");
+            statusTv.setTextColor(Ui.GREEN);
         } else if (Entitlement.dayPassActive(this)) {
             String until = new SimpleDateFormat("d MMM, HH:mm", Locale.ENGLISH)
                     .format(new Date(Entitlement.dayPassExpiry(this)));
-            statusTv.setText("\u2705 Day pass active until " + until);
-            statusTv.setTextColor(0xFF4CAF50);
+            statusTv.setText("Day pass active until " + until);
+            statusTv.setTextColor(Ui.GREEN);
         } else {
             int left = Entitlement.remainingFree(this);
             statusTv.setText(left > 0
-                    ? "Free notifications left: " + left + " / " + Entitlement.FREE_LIMIT
-                    : "\u26A0 Free limit reached \u2014 choose a plan below");
-            statusTv.setTextColor(left > 0 ? 0xFFCCCCCC : 0xFFFFB300);
+                    ? left + " of " + Entitlement.FREE_LIMIT + " free notifications left"
+                    : "Free limit reached");
+            statusTv.setTextColor(left > 0 ? Ui.GREY : Ui.AMBER);
         }
 
         // prices
-        setPrice(dayBtn, "1-Day Pass", billing.priceOf(Entitlement.DAY_PASS));
-        setPrice(weekBtn, "Weekly", billing.priceOf(Entitlement.SUB_WEEKLY));
-        setPrice(monthBtn, "Monthly", billing.priceOf(Entitlement.SUB_MONTHLY));
+        setPrice(dayBtn, billing.priceOf(Entitlement.DAY_PASS));
+        setPrice(weekBtn, billing.priceOf(Entitlement.SUB_WEEKLY));
+        setPrice(monthBtn, billing.priceOf(Entitlement.SUB_MONTHLY));
     }
 
-    private void setPrice(Button b, String name, String price) {
-        b.setText(price == null || price.isEmpty() ? name : (name + "  \u2014  " + price));
+    private void setPrice(Button b, String price) {
+        b.setText(price == null || price.isEmpty() ? "Choose" : price);
     }
 
-    private Button planButton(LinearLayout root, String title, String desc, View.OnClickListener click) {
-        TextView d = new TextView(this);
-        d.setText(desc);
-        d.setTextSize(12);
-        d.setTextColor(0xFF9A9A9A);
-        LinearLayout.LayoutParams dlp = new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        dlp.topMargin = dp(14);
-        d.setLayoutParams(dlp);
-        root.addView(d);
-
-        Button b = new Button(this);
-        b.setText(title);
-        b.setAllCaps(false);
-        GradientDrawable bg = new GradientDrawable();
-        bg.setColor(0xFF2AABEE);
-        bg.setCornerRadius(dp(10));
-        b.setBackground(bg);
-        b.setTextColor(Color.WHITE);
-        b.setOnClickListener(click);
-        root.addView(b);
-        return b;
-    }
-
-    private int dp(int v) {
-        return Math.round(v * getResources().getDisplayMetrics().density);
+    private Button plan(Ui u, String name, String detail, String productId) {
+        LinearLayout c = u.card(14);
+        u.bold(c, name, 18, Ui.INK, 0);
+        u.text(c, detail, 15, Ui.GREY, 2);
+        return u.primary(c, "Choose", 12, () -> buy(productId));
     }
 }

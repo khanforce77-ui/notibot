@@ -30,17 +30,16 @@ public class FcmService extends FirebaseMessagingService {
         Prefs.get(this).edit().putString(Prefs.KEY_FCM_TOKEN, token).apply();
         // If this phone is a receiver, re-register the fresh token.
         if (Prefs.isReceiver(this)) {
-            final String url = Prefs.relayUrl(this);
-            final String secret = Prefs.appSecret(this);
-            final String code = Prefs.pairCode(this);
-            if (!url.isEmpty() && !code.isEmpty()) {
-                exec.submit(() -> Relay.register(url, secret, code, token));
-            }
+            exec.submit(() -> Relay.register(this, token));
         }
     }
 
     @Override
     public void onMessageReceived(RemoteMessage msg) {
+        if (!Prefs.isReceiver(this)) return; // disconnected on this phone
+        Prefs.addSender(this, "paired".equals(msg.getData().get("event"))
+                ? msg.getData().get("name") : "");
+
         String title = "NotiBot";
         String body = "";
 
@@ -55,7 +54,7 @@ public class FcmService extends FirebaseMessagingService {
             if (msg.getNotification().getTitle() != null) title = msg.getNotification().getTitle();
             if (msg.getNotification().getBody() != null) body = msg.getNotification().getBody();
         }
-        show(this, title, body.isEmpty() ? "(no content)" : body);
+        show(this, title, body.isEmpty() ? "(no content)" : body, MainActivity.class);
     }
 
     private static String join(String a, String b) {
@@ -71,17 +70,17 @@ public class FcmService extends FirebaseMessagingService {
             NotificationManager nm = ctx.getSystemService(NotificationManager.class);
             if (nm != null && nm.getNotificationChannel(CHANNEL_ID) == null) {
                 NotificationChannel ch = new NotificationChannel(
-                        CHANNEL_ID, "Relayed notifications",
+                        CHANNEL_ID, "From your other phone",
                         NotificationManager.IMPORTANCE_HIGH);
-                ch.setDescription("Notifications forwarded from your paired phone");
+                ch.setDescription("Notifications sent by your connected phone");
                 nm.createNotificationChannel(ch);
             }
         }
     }
 
-    private static void show(Context ctx, String title, String body) {
+    static void show(Context ctx, String title, String body, Class<?> opens) {
         ensureChannel(ctx);
-        Intent open = new Intent(ctx, MainActivity.class);
+        Intent open = new Intent(ctx, opens);
         open.setFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TOP);
         int flags = PendingIntent.FLAG_UPDATE_CURRENT;
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) flags |= PendingIntent.FLAG_IMMUTABLE;
@@ -90,7 +89,7 @@ public class FcmService extends FirebaseMessagingService {
         Notification.Builder nb = (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O)
                 ? new Notification.Builder(ctx, CHANNEL_ID)
                 : new Notification.Builder(ctx);
-        nb.setSmallIcon(android.R.drawable.ic_dialog_email)
+        nb.setSmallIcon(R.drawable.ic_bell)
                 .setContentTitle(title)
                 .setContentText(body)
                 .setStyle(new Notification.BigTextStyle().bigText(body))

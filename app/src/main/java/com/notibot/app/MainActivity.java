@@ -3,584 +3,633 @@ package com.notibot.app;
 import android.Manifest;
 import android.app.Activity;
 import android.app.AlertDialog;
+import android.app.NotificationManager;
+import android.content.ComponentName;
 import android.content.Intent;
 import android.content.SharedPreferences;
 import android.content.pm.PackageManager;
-import android.graphics.Color;
+import android.content.pm.ResolveInfo;
 import android.graphics.Typeface;
-import android.graphics.drawable.GradientDrawable;
 import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
+import android.os.Handler;
+import android.os.Looper;
 import android.provider.Settings;
+import android.text.Editable;
+import android.text.InputFilter;
 import android.text.InputType;
-import android.text.TextUtils;
+import android.text.TextWatcher;
+import android.util.Base64;
 import android.view.Gravity;
 import android.view.View;
-import android.view.ViewGroup;
+import android.view.WindowManager;
 import android.widget.Button;
 import android.widget.EditText;
 import android.widget.LinearLayout;
-import android.widget.ScrollView;
 import android.widget.Switch;
 import android.widget.TextView;
 import android.widget.Toast;
 
-import java.security.SecureRandom;
-import java.util.concurrent.ExecutorService;
-import java.util.concurrent.Executors;
-
 import com.google.firebase.messaging.FirebaseMessaging;
 
+import java.security.SecureRandom;
+import java.util.HashSet;
+import java.util.List;
+import java.util.Locale;
+import java.util.Map;
+import java.util.Set;
+import java.util.TreeMap;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.function.Consumer;
+import java.util.function.Supplier;
+
 /**
- * NotiBot — transparent, user-owned notification forwarder.
- * Each user connects their OWN Telegram bot; notifications go only to that bot.
+ * NotiBot sends one phone's notifications to the same person's other phone.
+ * The receiving phone shows an 8-digit code; it is typed once on the sending phone.
  */
 public class MainActivity extends Activity {
 
-    private EditText tokenEt, chatEt, filterEt;
-    private EditText relayUrlEt, codeEt, secretEt;
-    private Switch enabledSw;
-    private TextView status, planStatus, relayStatus;
+    private static final String HOME = "home", ENTER = "enter", CODE = "code";
+    private static final long POLL_MS = 3000;
+
+    private String screen = HOME;
+    private boolean resumed;
+    private final Handler ui = new Handler(Looper.getMainLooper());
     private final ExecutorService exec = Executors.newSingleThreadExecutor();
 
+    // code screen
+    private TextView codeTv, codeNote;
+    private Button codeRetry;
+    private boolean codeLoading;
+
     @Override
-    protected void onCreate(Bundle savedInstanceState) {
-        super.onCreate(savedInstanceState);
-        if (Prefs.consented(this)) showMain(); else showConsent();
+    protected void onCreate(Bundle saved) {
+        super.onCreate(saved);
+        if (saved != null) screen = saved.getString("screen", HOME);
+        Prefs.removeOldSettings(this);
     }
 
-    /** First-run disclosure. Only a tap on "I agree" counts as consent. */
-    private void showConsent() {
-        int pad = dp(18);
-        ScrollView scroll = new ScrollView(this);
-        scroll.setFitsSystemWindows(true);
-        LinearLayout root = new LinearLayout(this);
-        root.setOrientation(LinearLayout.VERTICAL);
-        root.setPadding(pad, pad, pad, dp(40));
-        scroll.addView(root);
-
-        TextView h = new TextView(this);
-        h.setText("Before you start");
-        h.setTextColor(Color.parseColor("#2AABEE"));
-        h.setTextSize(26);
-        h.setTypeface(Typeface.DEFAULT_BOLD);
-        root.addView(h);
-
-        root.addView(disclosure());
-        root.addView(privacyButton());
-
-        Button agree = new Button(this);
-        agree.setText("I agree");
-        agree.setAllCaps(false);
-        agree.setOnClickListener(v -> {
-            Prefs.get(this).edit().putBoolean(Prefs.KEY_CONSENT, true).apply();
-            showMain();
-            updateStatus();
-            updatePlan();
-        });
-        root.addView(space());
-        root.addView(agree);
-
-        Button no = new Button(this);
-        no.setText("No thanks");
-        no.setAllCaps(false);
-        no.setOnClickListener(v -> finish());
-        root.addView(no);
-
-        setContentView(scroll);
-    }
-
-    private View privacyButton() {
-        Button b = new Button(this);
-        b.setText("Privacy policy");
-        b.setAllCaps(false);
-        b.setOnClickListener(v -> {
-            try {
-                startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse(Prefs.PRIVACY_URL)));
-            } catch (Exception e) {
-                toast(Prefs.PRIVACY_URL);
-            }
-        });
-        return b;
-    }
-
-    private void showMain() {
-        int pad = dp(18);
-        ScrollView scroll = new ScrollView(this);
-        // Android 15+ draws apps edge to edge; keep content clear of the system bars.
-        scroll.setFitsSystemWindows(true);
-        LinearLayout root = new LinearLayout(this);
-        root.setOrientation(LinearLayout.VERTICAL);
-        root.setPadding(pad, pad, pad, dp(40));
-        scroll.addView(root);
-
-        TextView h = new TextView(this);
-        h.setText("NotiBot");
-        h.setTextColor(Color.parseColor("#2AABEE"));
-        h.setTextSize(26);
-        h.setTypeface(Typeface.DEFAULT_BOLD);
-        root.addView(h);
-
-        TextView tag = new TextView(this);
-        tag.setText("Get your phone's notifications on your own Telegram bot.");
-        tag.setTextSize(14);
-        root.addView(tag);
-
-        root.addView(disclosure());
-        root.addView(privacyButton());
-
-        // Plan status + premium button
-        planStatus = new TextView(this);
-        planStatus.setTextSize(13);
-        planStatus.setTypeface(Typeface.DEFAULT_BOLD);
-        planStatus.setPadding(0, dp(8), 0, dp(4));
-        root.addView(planStatus);
-
-        Button premium = new Button(this);
-        premium.setText("View plans / Premium");
-        premium.setAllCaps(false);
-        premium.setOnClickListener(v ->
-                startActivity(new Intent(this, PaywallActivity.class)));
-        root.addView(premium);
-
-        // Guide button
-        Button guide = new Button(this);
-        guide.setText("How to create a Telegram bot (guide)");
-        guide.setAllCaps(false);
-        guide.setOnClickListener(v -> showGuide());
-        root.addView(guide);
-
-        // Step 1 — token
-        root.addView(step("1", "Create your bot with @BotFather and copy the token."));
-        root.addView(label("Bot Token"));
-        tokenEt = new EditText(this);
-        tokenEt.setHint("123456789:ABC-DEF...");
-        tokenEt.setInputType(InputType.TYPE_CLASS_TEXT);
-        tokenEt.setSingleLine(true);
-        root.addView(tokenEt);
-
-        // Step 2 — chat id
-        root.addView(step("2", "Send a message to your bot in Telegram, then tap the button below."));
-        root.addView(label("Chat ID"));
-        chatEt = new EditText(this);
-        chatEt.setHint("e.g. 123456789");
-        chatEt.setInputType(InputType.TYPE_CLASS_TEXT);
-        chatEt.setSingleLine(true);
-        root.addView(chatEt);
-
-        Button getId = new Button(this);
-        getId.setText("Get Chat ID automatically");
-        getId.setAllCaps(false);
-        getId.setOnClickListener(v -> fetchChatId());
-        root.addView(getId);
-
-        // Step 3 — filter
-        root.addView(step("3", "Filter (optional): leave empty for all apps, or type part of a package name."));
-        filterEt = new EditText(this);
-        filterEt.setHint("whatsapp,messaging,gm");
-        filterEt.setInputType(InputType.TYPE_CLASS_TEXT);
-        filterEt.setSingleLine(true);
-        root.addView(filterEt);
-
-        enabledSw = new Switch(this);
-        enabledSw.setText("Forwarding ON");
-        LinearLayout.LayoutParams swlp = new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        swlp.topMargin = dp(14);
-        enabledSw.setLayoutParams(swlp);
-        root.addView(enabledSw);
-
-        Button save = new Button(this);
-        save.setText("Save");
-        save.setAllCaps(false);
-        save.setOnClickListener(v -> save());
-        root.addView(space());
-        root.addView(save);
-
-        Button test = new Button(this);
-        test.setText("Send test message");
-        test.setAllCaps(false);
-        test.setOnClickListener(v -> sendTest());
-        root.addView(test);
-
-        // Step 4 — access
-        root.addView(step("4", "Grant notification access (required) so the app can read and forward notifications."));
-        Button access = new Button(this);
-        access.setText("Grant Notification Access");
-        access.setAllCaps(false);
-        access.setOnClickListener(v -> openAccess());
-        root.addView(access);
-
-        // ---- Pairing (phone-to-phone) section ----
-        root.addView(pairingSection());
-
-        status = new TextView(this);
-        status.setPadding(0, dp(16), 0, 0);
-        root.addView(status);
-
-        setContentView(scroll);
-        load();
+    @Override
+    protected void onSaveInstanceState(Bundle out) {
+        super.onSaveInstanceState(out);
+        out.putString("screen", screen);
     }
 
     @Override
     protected void onResume() {
         super.onResume();
-        updateStatus();
-        updatePlan();
-        updateRelayStatus();
+        resumed = true;
+        // Coming back from Android's settings or the plans page can change what to show,
+        // but must not wipe a half-typed code.
+        if (!ENTER.equals(screen) || findViewById(R.id.code_input) == null) render();
+        refreshReceiver();
     }
 
-    private View disclosure() {
-        TextView t = new TextView(this);
-        t.setText("NotiBot reads the notifications on this phone (app name, title and text, "
-                + "which can include private messages, emails and one-time codes) and sends "
-                + "them where you choose. This works even when the app is closed or not in use.\n\n"
-                + "\u2022 Telegram mode: notifications are sent through Telegram to your own "
-                + "bot. They do not pass through our server.\n\n"
-                + "\u2022 Pairing mode: notifications are sent through our server and Google "
-                + "(Firebase Cloud Messaging) to your paired phone. Our server passes them on "
-                + "and does not save them. Google may hold a message until it is delivered. "
-                + "The receiving phone's push token and your pairing code are stored for "
-                + "about 30 days.\n\n"
-                + "Use NotiBot only on phones that belong to you. You can turn forwarding off "
-                + "or revoke notification access at any time.");
-        t.setTextSize(13);
-        t.setTextColor(0xFFCCCCCC);
-        GradientDrawable bg = new GradientDrawable();
-        bg.setColor(0xFF14303F);
-        bg.setCornerRadius(dp(12));
-        t.setBackground(bg);
-        t.setPadding(dp(14), dp(12), dp(14), dp(12));
-        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        lp.topMargin = dp(14);
-        lp.bottomMargin = dp(8);
-        t.setLayoutParams(lp);
-        return t;
+    @Override
+    protected void onPause() {
+        super.onPause();
+        resumed = false;
+        ui.removeCallbacksAndMessages(null);
     }
 
-    private void showGuide() {
-        String msg =
-                "1. Open Telegram and search for @BotFather, then tap Start.\n\n"
-                + "2. Send /newbot.\n\n"
-                + "3. Choose a name, then a username that ends with 'bot'.\n\n"
-                + "4. BotFather sends you a TOKEN, e.g.\n   123456789:AAH...xyz\n   Copy that whole line.\n\n"
-                + "5. Paste it into the 'Bot Token' field here.\n\n"
-                + "6. Open your new bot in Telegram and tap Start (or send 'hi').\n\n"
-                + "7. Tap 'Get Chat ID automatically' — it fills in for you.\n\n"
-                + "8. Tap Save, then grant Notification Access.\n\n"
-                + "Tip: never share your token with anyone.";
+    @Override
+    protected void onDestroy() {
+        super.onDestroy();
+        exec.shutdown();
+    }
+
+    @Override
+    public void onBackPressed() {
+        if (HOME.equals(screen)) super.onBackPressed(); else leave();
+    }
+
+    private void go(String to) {
+        screen = to;
+        render();
+    }
+
+    /** Back from the code or enter screen. */
+    private void leave() {
+        // A receiver that never connected has nothing to keep.
+        if (CODE.equals(screen) && !Prefs.connected(this)) disconnect(); else go(HOME);
+    }
+
+    private void render() {
+        ui.removeCallbacksAndMessages(null);
+        codeTv = null;
+        getWindow().clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+        if (!Prefs.consented(this)) showConsent();
+        else if (Prefs.isSender(this)) { if (accessGranted()) showSending(); else showAccess(); }
+        else if (Prefs.isReceiver(this) && Prefs.connected(this) && !CODE.equals(screen)) showReceiving();
+        else if (Prefs.isReceiver(this) || CODE.equals(screen)) { screen = CODE; showCode(); }
+        else if (ENTER.equals(screen)) showEnter();
+        else showChoose();
+    }
+
+    // ---- first run ----
+
+    /** First-run disclosure. Only a tap on "I agree" counts as consent. */
+    private void showConsent() {
+        Ui u = new Ui(this, null);
+        u.title("Before you start");
+        LinearLayout c = u.card(16);
+        u.text(c, "NotiBot reads the notifications on the phone you send from (app name, title "
+                + "and text, which can include private messages, emails and one-time codes) and "
+                + "sends them to your other phone, or to your web browser if you connect our "
+                + "website. This works even when the app is closed or not in use.", 16, Ui.INK, 0);
+        u.text(c, "They travel through our server and Google (Firebase Cloud Messaging). Our "
+                + "server passes them on and does not save them. Google, or your browser's push "
+                + "service, may hold a message until it is delivered.", 15, Ui.GREY, 12);
+        u.text(c, "To keep your phones connected we store a connection key and the receiving "
+                + "device's push address until 30 days after last use, and your devices' names for "
+                + "up to 24 hours.", 15, Ui.GREY, 12);
+        u.text(c, "Use NotiBot only on devices that belong to you. You can stop at any time.",
+                15, Ui.GREY, 12);
+        u.fill();
+        u.primary(u.root, "I agree", 20, () -> {
+            Prefs.get(this).edit().putBoolean(Prefs.KEY_CONSENT, true).apply();
+            render();
+        });
+        u.link(u.root, "No thanks", 4, this::finish);
+        u.link(u.root, "Privacy policy", 0, this::openPrivacy);
+    }
+
+    private void showChoose() {
+        Ui u = new Ui(this, null);
+        u.title("What should this phone do?");
+        u.text(u.root, "Install NotiBot on both of your phones, then choose one option on each.",
+                16, Ui.GREY, 8);
+        u.choice(R.drawable.ic_bell, "Receive on this phone",
+                "See your other phone's notifications here. Start with this phone.", () -> {
+                    askToShowNotifications();
+                    go(CODE);
+                }).setLayoutParams(u.row(24));
+        u.choice(R.drawable.ic_send, "Send from this phone",
+                "This phone's notifications go to your other phone.", () -> go(ENTER));
+        u.fill();
+        u.link(u.root, "Privacy policy", 16, this::openPrivacy);
+    }
+
+    // ---- receiving phone ----
+
+    private void showCode() {
+        Ui u = new Ui(this, this::leave);
+        getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+        u.title("Type this code on your other phone");
+        LinearLayout c = u.card(20);
+        c.setBackground(u.shape(Ui.PALE, 16, 0));
+        codeTv = u.bold(c, "", 42, Ui.BLUE, 8);
+        codeTv.setGravity(Gravity.CENTER);
+        codeTv.setMinHeight(u.dp(58));
+        codeNote = u.text(c, "", 15, Ui.GREY, 4);
+        codeNote.setGravity(Gravity.CENTER);
+        codeRetry = u.primary(c, "Get a new code", 12, this::loadCode);
+        u.bold(u.root, "On your other phone", 17, Ui.INK, 28);
+        u.text(u.root, "1.  Open NotiBot", 16, Ui.INK, 10);
+        u.text(u.root, "2.  Tap \u201cSend from this phone\u201d", 16, Ui.INK, 8);
+        u.text(u.root, "3.  Type the code above", 16, Ui.INK, 8);
+        u.text(u.root, "This screen changes by itself when the phones are connected.",
+                15, Ui.GREY, 20);
+
+        if (codeLoading) showCodeMessage("Getting your code\u2026", false);
+        else if (pinLeft() > 0) tick();
+        else loadCode();
+        ui.postDelayed(this::poll, POLL_MS);
+    }
+
+    private long pinLeft() {
+        return Prefs.get(this).getLong(Prefs.KEY_PIN_UNTIL, 0) - System.currentTimeMillis();
+    }
+
+    private void showCodeMessage(String s, boolean retry) {
+        if (codeTv == null) return;
+        codeTv.setVisibility(View.GONE);
+        codeNote.setText(s);
+        codeRetry.setVisibility(retry ? View.VISIBLE : View.GONE);
+    }
+
+    private void tick() {
+        if (codeTv == null) return;
+        long left = pinLeft();
+        if (left <= 0) { showCodeMessage("This code has expired.", true); return; }
+        String pin = Prefs.get(this).getString(Prefs.KEY_PIN, "");
+        codeTv.setVisibility(View.VISIBLE);
+        codeTv.setText(pin.substring(0, 4) + " " + pin.substring(4));
+        codeRetry.setVisibility(View.GONE);
+        codeNote.setText(String.format(Locale.US, "Works once. Expires in %d:%02d",
+                left / 60000, left / 1000 % 60));
+        ui.postDelayed(this::tick, 1000);
+    }
+
+    private void loadCode() {
+        if (codeLoading) return;
+        codeLoading = true;
+        showCodeMessage("Getting your code\u2026", false);
+        FcmService.ensureChannel(this);
+        withPushToken(token -> {
+            if (token == null) {
+                codeLoading = false;
+                showCodeMessage("Could not get a code. Check your internet and try again.", true);
+                return;
+            }
+            String k = Prefs.receiverKey(this);
+            final String key = k.isEmpty() ? newReceiverKey() : k;
+            run(() -> Relay.newCode(this, key, token), r -> {
+                codeLoading = false;
+                if (!CODE.equals(screen)) return; // the user went back
+                String pin = r.body.optString("pin");
+                if (!r.ok() || pin.length() != 8) {
+                    showCodeMessage(r.message(), true);
+                    return;
+                }
+                Prefs.get(this).edit()
+                        .putString(Prefs.KEY_ROLE, "receive")
+                        .putString(Prefs.KEY_RECEIVER_KEY, key)
+                        .putString(Prefs.KEY_FCM_TOKEN, token)
+                        .putString(Prefs.KEY_PIN, pin)
+                        .putLong(Prefs.KEY_PIN_UNTIL, System.currentTimeMillis()
+                                + r.body.optLong("expiresIn", 600) * 1000)
+                        .apply();
+                tick();
+            });
+        });
+    }
+
+    /** Asks every few seconds whether the other phone has typed the code. */
+    private void poll() {
+        String key = Prefs.receiverKey(this);
+        if (key.isEmpty() || codeLoading || pinLeft() <= 0) {
+            ui.postDelayed(this::poll, POLL_MS);
+            return;
+        }
+        run(() -> Relay.status(key), r -> {
+            if (!CODE.equals(screen) || !resumed) return;
+            if (r.body.optBoolean("connected")) {
+                Prefs.addSender(this, r.body.optString("name"));
+                Prefs.get(this).edit().remove(Prefs.KEY_PIN).remove(Prefs.KEY_PIN_UNTIL).apply();
+                go(HOME);
+            } else {
+                ui.postDelayed(this::poll, POLL_MS);
+            }
+        });
+    }
+
+    /** Renews this phone's registration, which otherwise ends after 30 unused days. */
+    private void refreshReceiver() {
+        if (!Prefs.isReceiver(this) || !Prefs.connected(this)) return;
+        withPushToken(token -> {
+            if (token != null && Prefs.isReceiver(this)) {
+                Prefs.get(this).edit().putString(Prefs.KEY_FCM_TOKEN, token).apply();
+                run(() -> Relay.register(this, token), r -> { });
+            }
+        });
+    }
+
+    private void showReceiving() {
+        Ui u = new Ui(this, null);
+        String who = Prefs.peer(this);
+        statusHeader(u, R.drawable.ic_check, Ui.GREEN, "Connected",
+                "Notifications from " + (who.isEmpty() ? "your other phone" : who)
+                        + " will show up on this phone.");
+        if (!getSystemService(NotificationManager.class).areNotificationsEnabled()) {
+            LinearLayout c = u.card(20);
+            u.bold(c, "Notifications are off on this phone", 17, Ui.AMBER, 0);
+            u.text(c, "Turn them on, or nothing will show up here.", 15, Ui.GREY, 4);
+            u.primary(c, "Turn on", 14, this::openNotificationSettings);
+        }
+        u.fill();
+        // A phone set up in 1.0.x must reconnect to use codes; its old key is shared.
+        if (!Prefs.receiverKey(this).isEmpty()) {
+            u.secondary(u.root, "Connect another phone", 24, () -> {
+                Prefs.get(this).edit().remove(Prefs.KEY_PIN_UNTIL).apply();
+                go(CODE);
+            });
+        }
+        u.link(u.root, "Disconnect", 6, this::confirmDisconnect);
+        u.link(u.root, "Privacy policy", 0, this::openPrivacy);
+    }
+
+    // ---- sending phone ----
+
+    private void showEnter() {
+        Ui u = new Ui(this, this::leave);
+        u.title("Type the 8-number code");
+        u.text(u.root, "On the other phone, open NotiBot and tap \u201cReceive on this "
+                + "phone\u201d. No second phone with NotiBot? Open receive.propforce.io in a "
+                + "browser. Either one shows 8 numbers.", 16, Ui.GREY, 8);
+
+        EditText in = new EditText(this);
+        in.setId(R.id.code_input);
+        in.setInputType(InputType.TYPE_CLASS_NUMBER);
+        in.setFilters(new InputFilter[]{new InputFilter.LengthFilter(9)});
+        in.setHint("00000000");
+        in.setHintTextColor(0xFFB9C7D0);
+        in.setTextColor(Ui.INK);
+        in.setTextSize(34);
+        in.setTypeface(Typeface.DEFAULT_BOLD);
+        in.setLetterSpacing(0.12f);
+        in.setGravity(Gravity.CENTER);
+        in.setBackground(u.shape(Ui.WHITE, 16, Ui.BLUE));
+        in.setPadding(u.dp(12), u.dp(16), u.dp(12), u.dp(16));
+        in.setContentDescription("8-number code");
+        u.root.addView(in, u.row(24));
+
+        TextView msg = u.text(u.root, "", 15, Ui.AMBER, 10);
+        msg.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);
+        Button[] go = new Button[1];
+        go[0] = u.primary(u.root, "Connect", 10, () -> claim(u, in, msg, go[0]));
+        u.enable(go[0], false);
+        in.addTextChangedListener(new TextWatcher() {
+            @Override public void beforeTextChanged(CharSequence s, int a, int b, int c) { }
+            @Override public void onTextChanged(CharSequence s, int a, int b, int c) { }
+            @Override public void afterTextChanged(Editable s) {
+                msg.setText("");
+                u.enable(go[0], s.length() == 8);
+            }
+        });
+        getWindow().setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_STATE_VISIBLE
+                | WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE);
+        in.requestFocus();
+    }
+
+    private void claim(Ui u, EditText in, TextView msg, Button go) {
+        String pin = in.getText().toString();
+        u.enable(go, false);
+        go.setText("Connecting\u2026");
+        Consumer<String> failed = why -> {
+            in.setText("");
+            go.setText("Connect");
+            msg.setText(why);
+        };
+        run(() -> Relay.claim(pin), r -> {
+            String code = r.body.optString("code"), name = r.body.optString("name", "your phone");
+            if (!r.ok() || code.isEmpty()) {
+                failed.accept(r.message());
+                if (r.status != 404) in.setText(pin); // the code itself may be fine
+                return;
+            }
+            // The name lets the user notice a mistyped code before anything is sent.
+            new AlertDialog.Builder(this)
+                    .setTitle("Connect to " + name + "?")
+                    .setMessage("This phone's notifications will be sent there. Only connect a "
+                            + "device that belongs to you.")
+                    .setCancelable(false)
+                    .setNegativeButton("Cancel", (d, w) -> failed.accept(
+                            "Not connected. Get a new code on the other phone to try again."))
+                    .setPositiveButton("Connect", (d, w) -> run(() -> Relay.done(this, code), r2 -> {
+                        if (!r2.ok()) {
+                            failed.accept("Could not connect. Get a new code on the other phone "
+                                    + "and try again.");
+                            return;
+                        }
+                        Prefs.disconnect(this);
+                        Prefs.get(this).edit()
+                                .putString(Prefs.KEY_ROLE, "send")
+                                .putString(Prefs.KEY_PAIR_CODE, code)
+                                .putString(Prefs.KEY_PEER, name)
+                                .putBoolean(Prefs.KEY_ENABLED, true)
+                                .apply();
+                        go(HOME);
+                    }))
+                    .show();
+        });
+    }
+
+    private void showAccess() {
+        Ui u = new Ui(this, null);
+        statusHeader(u, R.drawable.ic_bell, Ui.BLUE, "One last step",
+                "Allow NotiBot to read this phone's notifications, so it can send them to "
+                        + peerName() + ".");
+        LinearLayout c = u.card(24);
+        u.text(c, "1.  Tap the button below", 16, Ui.INK, 0);
+        u.text(c, "2.  Find NotiBot and switch it on", 16, Ui.INK, 8);
+        u.text(c, "3.  Tap Allow, then come back here", 16, Ui.INK, 8);
+        u.primary(u.root, "Turn on access", 20, this::openAccess);
+        u.fill();
+        u.link(u.root, "Disconnect", 16, this::confirmDisconnect);
+        u.link(u.root, "Privacy policy", 0, this::openPrivacy);
+    }
+
+    private void showSending() {
+        Ui u = new Ui(this, null);
+        boolean on = Prefs.enabled(this), locked = Entitlement.isLocked(this);
+        String state = Prefs.peerState(this);
+        boolean gone = "gone".equals(state);
+        if (gone) {
+            statusHeader(u, R.drawable.ic_bell, Ui.AMBER, "The other phone disconnected",
+                    "Nothing is being sent. Connect again with a new code.");
+            u.primary(u.root, "Connect again", 20, () -> {
+                Prefs.disconnect(this);
+                go(ENTER);
+            });
+        } else if (locked) {
+            statusHeader(u, R.drawable.ic_bell, Ui.AMBER, "Free limit reached",
+                    "Pick a plan to keep sending to " + peerName() + ".");
+        } else if (!on) {
+            statusHeader(u, R.drawable.ic_bell, Ui.GREY, "Paused", "Nothing is being sent.");
+        } else if ("waiting".equals(state)) {
+            statusHeader(u, R.drawable.ic_bell, Ui.AMBER, "Waiting for approval",
+                    "Approve this phone on " + peerName() + " to start.");
+        } else {
+            statusHeader(u, R.drawable.ic_check, Ui.GREEN, "Sending",
+                    "This phone's notifications go to " + peerName() + ".");
+        }
+
+        LinearLayout plan = u.card(20);
+        if (Entitlement.subActive(this) || Entitlement.dayPassActive(this)) {
+            u.bold(plan, "Premium is on", 17, Ui.INK, 0);
+            u.text(plan, Entitlement.subActive(this) ? "Subscription active"
+                    : "Day pass active", 15, Ui.GREY, 4);
+            u.secondary(plan, "See plans", 12, this::openPlans);
+        } else {
+            u.bold(plan, Entitlement.remainingFree(this) + " of " + Entitlement.FREE_LIMIT
+                    + " free notifications left", 17, Ui.INK, 0);
+            if (locked) u.primary(plan, "See plans", 12, this::openPlans);
+            else u.secondary(plan, "See plans", 12, this::openPlans);
+        }
+
+        LinearLayout set = u.card(14);
+        Switch sw = new Switch(this);
+        sw.setText("Send notifications");
+        sw.setTextSize(17);
+        sw.setTextColor(Ui.INK);
+        sw.setMinHeight(u.dp(48));
+        sw.setChecked(on);
+        sw.setOnCheckedChangeListener((v, checked) -> {
+            Prefs.get(this).edit().putBoolean(Prefs.KEY_ENABLED, checked).apply();
+            ui.post(this::render);
+        });
+        set.addView(sw);
+        int n = Prefs.apps(this).size();
+        String which = n > 0 ? n + (n == 1 ? " app" : " apps")
+                : Prefs.oldFilter(this).trim().isEmpty() ? "All apps" : "Some apps";
+        u.secondary(set, "Send from: " + which, 10, this::chooseApps);
+
+        u.fill();
+        if (!gone && !locked && on) {
+            Button[] t = new Button[1];
+            t[0] = u.secondary(u.root, "Send a test", 20, () -> sendTest(u, t[0]));
+        }
+        u.link(u.root, "Disconnect", 6, this::confirmDisconnect);
+        u.link(u.root, "Privacy policy", 0, this::openPrivacy);
+    }
+
+    private void sendTest(Ui u, Button b) {
+        u.enable(b, false);
+        run(() -> Relay.send(this, "NotiBot", "Test", "It works! Your phones are connected."), r -> {
+            toast(r.status == 202 ? "Waiting for approval on the other side"
+                    : r.status == 404 ? "The other phone disconnected"
+                    : !r.ok() ? r.message()
+                    : r.body.optInt("delivered", 1) > 0 ? "Sent. Check your other phone."
+                    : "The other phone could not be reached. Try again soon.");
+            render();
+        });
+    }
+
+    private void chooseApps() {
+        PackageManager pm = getPackageManager();
+        exec.submit(() -> {
+            Map<String, String> byLabel = new TreeMap<>(String.CASE_INSENSITIVE_ORDER);
+            List<ResolveInfo> found = pm.queryIntentActivities(
+                    new Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER), 0);
+            Set<String> seen = new HashSet<>();
+            for (ResolveInfo i : found) {
+                String pkg = i.activityInfo.packageName;
+                if (pkg.equals(getPackageName()) || !seen.add(pkg)) continue;
+                String label = i.activityInfo.applicationInfo.loadLabel(pm).toString();
+                byLabel.put(byLabel.containsKey(label) ? label + " (" + pkg + ")" : label, pkg);
+            }
+            String[] labels = byLabel.keySet().toArray(new String[0]);
+            String[] pkgs = byLabel.values().toArray(new String[0]);
+            Set<String> chosen = new HashSet<>(Prefs.apps(this));
+            chosen.retainAll(seen); // forget apps that were uninstalled
+            boolean[] ticks = new boolean[pkgs.length];
+            for (int i = 0; i < pkgs.length; i++) ticks[i] = chosen.contains(pkgs[i]);
+            runOnUiThread(() -> {
+                if (isFinishing()) return;
+                new AlertDialog.Builder(this)
+                        .setTitle("Send notifications from")
+                        .setMultiChoiceItems(labels, ticks, (d, i, on) -> {
+                            if (on) chosen.add(pkgs[i]); else chosen.remove(pkgs[i]);
+                        })
+                        .setPositiveButton("Only these", (d, w) -> {
+                            if (chosen.isEmpty()) toast("Tick at least one app");
+                            else saveApps(chosen);
+                        })
+                        .setNegativeButton("All apps", (d, w) -> saveApps(new HashSet<>()))
+                        .show();
+            });
+        });
+    }
+
+    private void saveApps(Set<String> apps) {
+        Prefs.get(this).edit().putStringSet(Prefs.KEY_APPS, apps)
+                .remove(Prefs.KEY_OLD_FILTER).apply();
+        render();
+    }
+
+    // ---- shared ----
+
+    private String peerName() {
+        String p = Prefs.peer(this);
+        return p.isEmpty() ? "your other phone" : p;
+    }
+
+    private void statusHeader(Ui u, int icon, int color, String title, String detail) {
+        u.root.addView(u.badge(icon, color, 64));
+        u.title(title).setLayoutParams(u.row(16));
+        u.text(u.root, detail, 16, Ui.GREY, 6);
+    }
+
+    private void confirmDisconnect() {
         new AlertDialog.Builder(this)
-                .setTitle("Create a Telegram bot")
-                .setMessage(msg)
-                .setPositiveButton("Open BotFather", (d, w) -> {
-                    try {
-                        startActivity(new Intent(Intent.ACTION_VIEW,
-                                Uri.parse("https://t.me/BotFather")));
-                    } catch (Exception ignored) { }
-                })
-                .setNegativeButton("Close", null)
+                .setTitle("Disconnect?")
+                .setMessage(Prefs.isSender(this)
+                        ? "This phone will stop sending its notifications."
+                        : "This phone will stop receiving notifications.")
+                .setNegativeButton("Cancel", null)
+                .setPositiveButton("Disconnect", (d, w) -> disconnect())
                 .show();
     }
 
-    private void load() {
-        SharedPreferences p = Prefs.get(this);
-        tokenEt.setText(p.getString(Prefs.KEY_TOKEN, ""));
-        chatEt.setText(p.getString(Prefs.KEY_CHAT, ""));
-        filterEt.setText(p.getString(Prefs.KEY_FILTER, ""));
-        enabledSw.setChecked(p.getBoolean(Prefs.KEY_ENABLED, true));
-        relayUrlEt.setText(p.getString(Prefs.KEY_RELAY_URL, Prefs.DEFAULT_RELAY_URL));
-        codeEt.setText(p.getString(Prefs.KEY_PAIR_CODE, ""));
-        secretEt.setText(p.getString(Prefs.KEY_APP_SECRET, ""));
-        updateRelayStatus();
-    }
-
-    private void save() {
-        Prefs.get(this).edit()
-                .putString(Prefs.KEY_TOKEN, tokenEt.getText().toString().trim())
-                .putString(Prefs.KEY_CHAT, chatEt.getText().toString().trim())
-                .putString(Prefs.KEY_FILTER, filterEt.getText().toString().trim())
-                .putBoolean(Prefs.KEY_ENABLED, enabledSw.isChecked())
-                .apply();
-        toast("Saved");
-        updateStatus();
-    }
-
-    private void sendTest() {
-        save();
-        final String token = tokenEt.getText().toString().trim();
-        final String chat = chatEt.getText().toString().trim();
-        status.setText("Sending test...");
-        exec.submit(() -> {
-            String err = Telegram.sendMessage(token, chat,
-                    "\u2705 NotiBot test message \u2014 everything is working.");
-            runOnUiThread(() -> status.setText(err == null
-                    ? "Test sent \u2705 Check your Telegram."
-                    : "Test failed \u274C " + err));
-        });
-    }
-
-    private void fetchChatId() {
-        final String token = tokenEt.getText().toString().trim();
-        if (TextUtils.isEmpty(token)) { toast("Enter the bot token first"); return; }
-        status.setText("Looking up Chat ID...");
-        exec.submit(() -> {
-            String id = Telegram.fetchLatestChatId(token);
-            runOnUiThread(() -> {
-                if (id != null) {
-                    chatEt.setText(id);
-                    status.setText("Chat ID found: " + id + " (tap Save)");
-                } else {
-                    status.setText("Not found. Send your bot a message first, then try again.");
-                }
-            });
-        });
-    }
-
-    private void openAccess() {
-        try {
-            startActivity(new Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS));
-        } catch (Exception e) {
-            try {
-                startActivity(new Intent("android.settings.ACTION_NOTIFICATION_LISTENER_SETTINGS"));
-            } catch (Exception ex) {
-                toast("Could not open settings");
+    private void disconnect() {
+        if (Prefs.isReceiver(this)) {
+            String key = Prefs.receiverKey(this), token = Prefs.fcmToken(this);
+            if (!key.isEmpty()) exec.submit(() -> Relay.stopReceiving(key, token));
+            // Deleting the push token stops delivery even if the server was not reached.
+            if (BuildConfig.TEST_PUSH_TOKEN.isEmpty()) {
+                FirebaseMessaging.getInstance().setAutoInitEnabled(false);
+                FirebaseMessaging.getInstance().deleteToken();
             }
         }
+        Prefs.disconnect(this);
+        go(HOME);
+    }
+
+    private static String newReceiverKey() {
+        byte[] b = new byte[32];
+        new SecureRandom().nextBytes(b);
+        return Base64.encodeToString(b, Base64.URL_SAFE | Base64.NO_PADDING | Base64.NO_WRAP);
+    }
+
+    /** Gives this phone's push token, or null, on the main thread. */
+    private void withPushToken(Consumer<String> then) {
+        if (!BuildConfig.TEST_PUSH_TOKEN.isEmpty()) { then.accept(BuildConfig.TEST_PUSH_TOKEN); return; }
+        FirebaseMessaging.getInstance().setAutoInitEnabled(true);
+        FirebaseMessaging.getInstance().getToken().addOnCompleteListener(this, task ->
+                then.accept(task.isSuccessful() ? task.getResult() : null));
+    }
+
+    /** Runs a server call in the background and hands the answer to the main thread. */
+    private void run(Supplier<Relay.Result> call, Consumer<Relay.Result> then) {
+        if (exec.isShutdown()) return;
+        exec.submit(() -> {
+            Relay.Result r = call.get();
+            runOnUiThread(() -> { if (!isFinishing() && !isDestroyed()) then.accept(r); });
+        });
     }
 
     private boolean accessGranted() {
-        String flat = Settings.Secure.getString(getContentResolver(),
-                "enabled_notification_listeners");
-        return flat != null && flat.contains(getPackageName());
+        String flat = Settings.Secure.getString(getContentResolver(), "enabled_notification_listeners");
+        return flat != null && flat.contains(getPackageName() + "/");
     }
 
-    private void updateStatus() {
-        if (status == null) return;
-        boolean g = accessGranted();
-        status.setText(g
-                ? "Notification access: ON \u2705"
-                : "Notification access: OFF \u274C \u2014 use Step 4 to turn it on.");
-    }
-
-    private void updatePlan() {
-        if (planStatus == null) return;
-        if (Entitlement.subActive(this)) {
-            planStatus.setText("Premium: Subscription active \u2705");
-            planStatus.setTextColor(0xFF4CAF50);
-        } else if (Entitlement.dayPassActive(this)) {
-            planStatus.setText("Premium: Day pass active \u2705");
-            planStatus.setTextColor(0xFF4CAF50);
-        } else {
-            int left = Entitlement.remainingFree(this);
-            planStatus.setText("Free notifications left: " + left + " / " + Entitlement.FREE_LIMIT);
-            planStatus.setTextColor(left > 0 ? 0xFFBBBBBB : 0xFFFFB300);
+    private void openAccess() {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+            // Opens NotiBot's own switch, so there is no list to search.
+            if (open(new Intent(Settings.ACTION_NOTIFICATION_LISTENER_DETAIL_SETTINGS).putExtra(
+                    Settings.EXTRA_NOTIFICATION_LISTENER_COMPONENT_NAME,
+                    new ComponentName(this, NotiListenerService.class).flattenToString()))) return;
+        }
+        if (!open(new Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS))) {
+            toast("Open Android settings and search for \u201cnotification access\u201d");
         }
     }
 
-    // ---- pairing (phone-to-phone relay) ----
-    private View pairingSection() {
-        LinearLayout box = new LinearLayout(this);
-        box.setOrientation(LinearLayout.VERTICAL);
-
-        TextView h = new TextView(this);
-        h.setText("Pairing mode (no Telegram)");
-        h.setTextSize(18);
-        h.setTypeface(Typeface.DEFAULT_BOLD);
-        h.setTextColor(Color.parseColor("#2AABEE"));
-        LinearLayout.LayoutParams hlp = new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        hlp.topMargin = dp(28);
-        h.setLayoutParams(hlp);
-        box.addView(h);
-
-        TextView info = new TextView(this);
-        info.setText("Send this phone's notifications to another phone running NotiBot. "
-                + "Both phones use the same relay URL and pairing code. The receiver needs "
-                + "only the app and the code — no Telegram, no bot.");
-        info.setTextSize(13);
-        info.setTextColor(0xFFBBBBBB);
-        box.addView(info);
-
-        box.addView(label("Relay URL (your Vercel app)"));
-        relayUrlEt = new EditText(this);
-        relayUrlEt.setHint("https://api.propforce.io");
-        relayUrlEt.setInputType(InputType.TYPE_TEXT_VARIATION_URI);
-        relayUrlEt.setSingleLine(true);
-        box.addView(relayUrlEt);
-
-        box.addView(label("Pairing code (same on both phones)"));
-        codeEt = new EditText(this);
-        codeEt.setHint("long random code");
-        codeEt.setSingleLine(true);
-        box.addView(codeEt);
-
-        Button gen = new Button(this);
-        gen.setText("Generate new code");
-        gen.setAllCaps(false);
-        gen.setOnClickListener(v -> codeEt.setText(generateCode()));
-        box.addView(gen);
-
-        box.addView(label("App secret (optional — only if set on the server)"));
-        secretEt = new EditText(this);
-        secretEt.setHint("leave empty if unused");
-        secretEt.setSingleLine(true);
-        box.addView(secretEt);
-
-        Button sender = new Button(this);
-        sender.setText("Use this phone as SENDER");
-        sender.setAllCaps(false);
-        sender.setOnClickListener(v -> setRole("send"));
-        box.addView(sender);
-
-        Button receiver = new Button(this);
-        receiver.setText("Use this phone as RECEIVER");
-        receiver.setAllCaps(false);
-        receiver.setOnClickListener(v -> setRole("receive"));
-        box.addView(receiver);
-
-        Button off = new Button(this);
-        off.setText("Turn pairing OFF");
-        off.setAllCaps(false);
-        off.setOnClickListener(v -> setRole("off"));
-        box.addView(off);
-
-        relayStatus = new TextView(this);
-        relayStatus.setPadding(0, dp(8), 0, 0);
-        relayStatus.setTextSize(13);
-        box.addView(relayStatus);
-
-        return box;
-    }
-
-    private void saveRelay(String role) {
-        Prefs.get(this).edit()
-                .putString(Prefs.KEY_RELAY_URL, relayUrlEt.getText().toString().trim())
-                .putString(Prefs.KEY_PAIR_CODE, codeEt.getText().toString().trim())
-                .putString(Prefs.KEY_APP_SECRET, secretEt.getText().toString().trim())
-                .putString(Prefs.KEY_RELAY_ROLE, role)
-                .apply();
-    }
-
-    private void setRole(String role) {
-        if (("send".equals(role) || "receive".equals(role))) {
-            if (codeEt.getText().toString().trim().isEmpty()) {
-                codeEt.setText(generateCode());
-            }
-            if (relayUrlEt.getText().toString().trim().isEmpty()) {
-                toast("Enter the relay URL first");
-                return;
-            }
-        }
-        final boolean wasReceiver = Prefs.isReceiver(this);
-        saveRelay(role);
-        if (wasReceiver && !"receive".equals(role)) {
-            // Invalidate the push token so this phone really stops receiving; the
-            // server drops the dead token on the next send, or after 30 days.
-            FirebaseMessaging.getInstance().setAutoInitEnabled(false);
-            FirebaseMessaging.getInstance().deleteToken();
-            Prefs.get(this).edit().remove(Prefs.KEY_FCM_TOKEN).apply();
-        }
-        if ("off".equals(role)) {
-            setRelayStatus("Pairing off.");
-            return;
-        }
-        if ("send".equals(role)) {
-            setRelayStatus("Sender ON \u2705 Forwarding to code:\n"
-                    + codeEt.getText().toString().trim());
-            return;
-        }
-        // receiver: make sure we can show notifications, then register our token
-        requestPostNotifications();
-        FcmService.ensureChannel(this);
-        setRelayStatus("Registering this phone as receiver...");
-        final String url = relayUrlEt.getText().toString().trim();
-        final String secret = secretEt.getText().toString().trim();
-        final String code = codeEt.getText().toString().trim();
-        FirebaseMessaging.getInstance().setAutoInitEnabled(true);
-        FirebaseMessaging.getInstance().getToken().addOnCompleteListener(task -> {
-            if (!task.isSuccessful() || task.getResult() == null) {
-                setRelayStatus("Could not get a push token. Check Firebase setup (google-services.json).");
-                return;
-            }
-            final String fcm = task.getResult();
-            Prefs.get(this).edit().putString(Prefs.KEY_FCM_TOKEN, fcm).apply();
-            exec.submit(() -> {
-                String err = Relay.register(url, secret, code, fcm);
-                runOnUiThread(() -> setRelayStatus(err == null
-                        ? "Receiver ON \u2705 This phone will get notifications for code:\n" + code
-                        : "Register failed \u274C " + err));
-            });
-        });
-    }
-
-    private void setRelayStatus(String s) {
-        if (relayStatus != null) relayStatus.setText(s);
-    }
-
-    private void updateRelayStatus() {
-        if (relayStatus == null) return;
-        String role = Prefs.relayRole(this);
-        if ("send".equals(role)) {
-            relayStatus.setText("Sender ON \u2705 code: " + Prefs.pairCode(this));
-        } else if ("receive".equals(role)) {
-            relayStatus.setText("Receiver ON \u2705 code: " + Prefs.pairCode(this));
-        } else {
-            relayStatus.setText("Pairing off.");
+    private void askToShowNotifications() {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU
+                && checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS)
+                != PackageManager.PERMISSION_GRANTED) {
+            requestPermissions(new String[]{Manifest.permission.POST_NOTIFICATIONS}, 101);
         }
     }
 
-    private String generateCode() {
-        final String alphabet = "ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnpqrstuvwxyz23456789";
-        SecureRandom r = new SecureRandom();
-        StringBuilder sb = new StringBuilder();
-        for (int i = 0; i < 16; i++) sb.append(alphabet.charAt(r.nextInt(alphabet.length())));
-        return sb.toString();
+    private void openNotificationSettings() {
+        open(new Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS)
+                .putExtra(Settings.EXTRA_APP_PACKAGE, getPackageName()));
     }
 
-    private void requestPostNotifications() {
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-            if (checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS)
-                    != PackageManager.PERMISSION_GRANTED) {
-                requestPermissions(new String[]{Manifest.permission.POST_NOTIFICATIONS}, 101);
-            }
-        }
+    private void openPlans() { open(new Intent(this, PaywallActivity.class)); }
+
+    private void openPrivacy() {
+        if (!open(new Intent(Intent.ACTION_VIEW, Uri.parse(Prefs.PRIVACY_URL)))) toast(Prefs.PRIVACY_URL);
     }
 
-    // ---- helpers ----
-    private View step(String n, String text) {
-        TextView t = new TextView(this);
-        t.setText("Step " + n + ": " + text);
-        t.setTextSize(14);
-        t.setTypeface(Typeface.DEFAULT_BOLD);
-        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        lp.topMargin = dp(20);
-        lp.bottomMargin = dp(4);
-        t.setLayoutParams(lp);
-        return t;
+    private boolean open(Intent i) {
+        try { startActivity(i); return true; } catch (Exception e) { return false; }
     }
 
-    private TextView label(String s) {
-        TextView t = new TextView(this);
-        t.setText(s);
-        t.setPadding(0, dp(8), 0, dp(2));
-        return t;
-    }
-
-    private View space() {
-        View v = new View(this);
-        v.setLayoutParams(new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, dp(10)));
-        return v;
-    }
-
-    private int dp(int v) {
-        return Math.round(v * getResources().getDisplayMetrics().density);
-    }
-
-    private void toast(String s) {
-        Toast.makeText(this, s, Toast.LENGTH_SHORT).show();
-    }
+    private void toast(String s) { Toast.makeText(this, s, Toast.LENGTH_LONG).show(); }
 }
