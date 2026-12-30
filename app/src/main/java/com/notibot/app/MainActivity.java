@@ -138,10 +138,11 @@ public class MainActivity extends Activity {
         LinearLayout c = u.card(16);
         u.text(c, "NotiBot reads the notifications on the phone you send from (app name, title "
                 + "and text, which can include private messages, emails and one-time codes) and "
-                + "sends them to your other phone. This works even when the app is closed or not in use.", 16, Ui.INK, 0);
+                + "sends them to your other phone, or to your web browser if you connect our "
+                + "website. This works even when the app is closed or not in use.", 16, Ui.INK, 0);
         u.text(c, "They travel through our server and Google (Firebase Cloud Messaging). Our "
-                + "server passes them on and does not save them. Google may hold a message until "
-                + "it is delivered.", 15, Ui.GREY, 12);
+                + "server passes them on and does not save them. Google, or your browser's push "
+                + "service, may hold a message until it is delivered.", 15, Ui.GREY, 12);
         u.text(c, "To keep your phones connected we store a connection key and the receiving "
                 + "device's push address until 30 days after last use, and your devices' names for "
                 + "up to 24 hours.", 15, Ui.GREY, 12);
@@ -323,7 +324,8 @@ public class MainActivity extends Activity {
         Ui u = new Ui(this, this::leave);
         u.title("Type the 8-number code");
         u.text(u.root, "On the other phone, open NotiBot and tap \u201cReceive on this "
-                + "phone\u201d. It shows 8 numbers.", 16, Ui.GREY, 8);
+                + "phone\u201d. No second phone with NotiBot? Open receive.propforce.io in a "
+                + "browser. Either one shows 8 numbers.", 16, Ui.GREY, 8);
 
         EditText in = new EditText(this);
         in.setId(R.id.code_input);
