@@ -39,6 +39,7 @@ public class NotiListenerService extends NotificationListenerService {
 
     private void handle(StatusBarNotification sbn) {
         if (sbn == null) return;
+        if (!Prefs.consented(this)) return; // no consent, no access
         if (!Prefs.enabled(this)) return;
 
         final String pkg = sbn.getPackageName();

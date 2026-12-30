@@ -29,6 +29,7 @@ public class PaywallActivity extends Activity implements BillingManager.Listener
 
         int pad = dp(18);
         ScrollView scroll = new ScrollView(this);
+        scroll.setFitsSystemWindows(true);
         LinearLayout root = new LinearLayout(this);
         root.setOrientation(LinearLayout.VERTICAL);
         root.setPadding(pad, pad, pad, pad);

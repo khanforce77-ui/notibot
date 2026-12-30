@@ -47,9 +47,69 @@ public class MainActivity extends Activity {
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
+        if (Prefs.consented(this)) showMain(); else showConsent();
+    }
 
+    /** First-run disclosure. Only a tap on "I agree" counts as consent. */
+    private void showConsent() {
         int pad = dp(18);
         ScrollView scroll = new ScrollView(this);
+        scroll.setFitsSystemWindows(true);
+        LinearLayout root = new LinearLayout(this);
+        root.setOrientation(LinearLayout.VERTICAL);
+        root.setPadding(pad, pad, pad, dp(40));
+        scroll.addView(root);
+
+        TextView h = new TextView(this);
+        h.setText("Before you start");
+        h.setTextColor(Color.parseColor("#2AABEE"));
+        h.setTextSize(26);
+        h.setTypeface(Typeface.DEFAULT_BOLD);
+        root.addView(h);
+
+        root.addView(disclosure());
+        root.addView(privacyButton());
+
+        Button agree = new Button(this);
+        agree.setText("I agree");
+        agree.setAllCaps(false);
+        agree.setOnClickListener(v -> {
+            Prefs.get(this).edit().putBoolean(Prefs.KEY_CONSENT, true).apply();
+            showMain();
+            updateStatus();
+            updatePlan();
+        });
+        root.addView(space());
+        root.addView(agree);
+
+        Button no = new Button(this);
+        no.setText("No thanks");
+        no.setAllCaps(false);
+        no.setOnClickListener(v -> finish());
+        root.addView(no);
+
+        setContentView(scroll);
+    }
+
+    private View privacyButton() {
+        Button b = new Button(this);
+        b.setText("Privacy policy");
+        b.setAllCaps(false);
+        b.setOnClickListener(v -> {
+            try {
+                startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse(Prefs.PRIVACY_URL)));
+            } catch (Exception e) {
+                toast(Prefs.PRIVACY_URL);
+            }
+        });
+        return b;
+    }
+
+    private void showMain() {
+        int pad = dp(18);
+        ScrollView scroll = new ScrollView(this);
+        // Android 15+ draws apps edge to edge; keep content clear of the system bars.
+        scroll.setFitsSystemWindows(true);
         LinearLayout root = new LinearLayout(this);
         root.setOrientation(LinearLayout.VERTICAL);
         root.setPadding(pad, pad, pad, dp(40));
@@ -68,6 +128,7 @@ public class MainActivity extends Activity {
         root.addView(tag);
 
         root.addView(disclosure());
+        root.addView(privacyButton());
 
         // Plan status + premium button
         planStatus = new TextView(this);
@@ -172,15 +233,18 @@ public class MainActivity extends Activity {
 
     private View disclosure() {
         TextView t = new TextView(this);
-        t.setText("This app reads your notifications and forwards them where you choose:\n\n"
-                + "\u2022 Telegram mode: notifications go ONLY to your own Telegram bot. "
-                + "No third-party server is involved.\n\n"
-                + "\u2022 Pairing mode: notification text is relayed through this app's "
-                + "server and Google (FCM) to deliver the push to your paired phone. "
-                + "It is passed through to deliver the message, not kept. Your push token "
-                + "and pairing code are stored on the server (about 30 days) so pushes can "
-                + "reach the right phone.\n\n"
-                + "You can turn forwarding off or revoke notification access anytime.");
+        t.setText("NotiBot reads the notifications on this phone (app name, title and text, "
+                + "which can include private messages, emails and one-time codes) and sends "
+                + "them where you choose. This works even when the app is closed or not in use.\n\n"
+                + "\u2022 Telegram mode: notifications are sent through Telegram to your own "
+                + "bot. They do not pass through our server.\n\n"
+                + "\u2022 Pairing mode: notifications are sent through our server and Google "
+                + "(Firebase Cloud Messaging) to your paired phone. Our server passes them on "
+                + "and does not save them. Google may hold a message until it is delivered. "
+                + "The receiving phone's push token and your pairing code are stored for "
+                + "about 30 days.\n\n"
+                + "Use NotiBot only on phones that belong to you. You can turn forwarding off "
+                + "or revoke notification access at any time.");
         t.setTextSize(13);
         t.setTextColor(0xFFCCCCCC);
         GradientDrawable bg = new GradientDrawable();
@@ -409,7 +473,15 @@ public class MainActivity extends Activity {
                 return;
             }
         }
+        final boolean wasReceiver = Prefs.isReceiver(this);
         saveRelay(role);
+        if (wasReceiver && !"receive".equals(role)) {
+            // Invalidate the push token so this phone really stops receiving; the
+            // server drops the dead token on the next send, or after 30 days.
+            FirebaseMessaging.getInstance().setAutoInitEnabled(false);
+            FirebaseMessaging.getInstance().deleteToken();
+            Prefs.get(this).edit().remove(Prefs.KEY_FCM_TOKEN).apply();
+        }
         if ("off".equals(role)) {
             setRelayStatus("Pairing off.");
             return;
@@ -426,6 +498,7 @@ public class MainActivity extends Activity {
         final String url = relayUrlEt.getText().toString().trim();
         final String secret = secretEt.getText().toString().trim();
         final String code = codeEt.getText().toString().trim();
+        FirebaseMessaging.getInstance().setAutoInitEnabled(true);
         FirebaseMessaging.getInstance().getToken().addOnCompleteListener(task -> {
             if (!task.isSuccessful() || task.getResult() == null) {
                 setRelayStatus("Could not get a push token. Check Firebase setup (google-services.json).");
