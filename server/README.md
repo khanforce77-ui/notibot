@@ -16,6 +16,7 @@ no credit card required.
 
 | Method | Path            | Who calls it   | Body                                   |
 |--------|-----------------|----------------|----------------------------------------|
+| POST   | `/api/pair`     | both (1.1+)    | see `api/pair.js`                      |
 | POST   | `/api/register` | receiver phone | `{ "code", "fcmToken" }`               |
 | POST   | `/api/send`     | sender phone   | `{ "code", "app", "title", "body" }`   |
 | GET    | `/api/health`   | you (debug)    | —                                      |

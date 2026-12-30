@@ -16,29 +16,30 @@ th,td{text-align:left;vertical-align:top;padding:.6rem .7rem;border-bottom:1px s
 </head>
 <body>
 <h1>NotiBot Privacy Policy</h1>
-<p class="date">Effective 30 December 2026</p>
+<p class="date">Effective 31 December 2026</p>
 
 <p>This policy explains how the NotiBot Android app (<code>com.notibot.app</code>) handles your data. NotiBot is published by <strong>Khan Force Developments</strong> ("we"). For any privacy question or request, write to <a href="mailto:admin@srenterprisefz.com">admin@srenterprisefz.com</a>.</p>
 
 <h2>What NotiBot does</h2>
-<p>NotiBot forwards the notifications on your phone to a place you choose: your own Telegram bot, or another phone or web browser of yours that you pair with it. Nothing is read or sent until you tap "I agree" in the app and turn on Android's notification access. Forwarding then also works in the background, when the app is closed.</p>
+<p>NotiBot forwards the notifications on your phone to another phone or web browser of yours that you connect to it. Versions 1.0.x can also send them to your own Telegram bot; version 1.1 and later do not use Telegram. Nothing is read or sent until you tap "I agree" in the app and turn on Android's notification access. Forwarding then also works in the background, when the app is closed.</p>
 <p>Use NotiBot only on phones that belong to you. It must not be used to monitor another person.</p>
 
 <h2>Data the app handles</h2>
 <div class="wrap"><table>
 <tr><th>Data</th><th>Why</th><th>Where it goes</th></tr>
-<tr><td>Notification content: the app's name, the title and the text. This can include messages, emails, names, one-time codes and anything else an app shows in a notification.</td><td>To forward the notification to you</td><td>Telegram mode: Telegram. Pairing mode: our server, then Google Firebase Cloud Messaging, then your paired phone.</td></tr>
-<tr><td>Telegram bot token and chat ID</td><td>To send to your bot</td><td>Kept on your phone and used only in requests to Telegram. Never sent to us.</td></tr>
-<tr><td>Pairing code, push token and Firebase installation ID (pairing mode)</td><td>To deliver to the right phone</td><td>The pairing code and push token go to our server. Google creates and handles the token and installation ID.</td></tr>
+<tr><td>Notification content: the app's name, the title and the text. This can include messages, emails, names, one-time codes and anything else an app shows in a notification.</td><td>To forward the notification to you</td><td>Our server, then Google Firebase Cloud Messaging, then your connected phone. In Telegram mode (versions 1.0.x only): Telegram.</td></tr>
+<tr><td>Telegram bot token and chat ID (versions 1.0.x only)</td><td>To send to your bot</td><td>Kept on your phone and used only in requests to Telegram. Never sent to us.</td></tr>
+<tr><td>Pairing code, connection key, your phone's name (such as "Galaxy A54"), push token and Firebase installation ID</td><td>To connect your phones and deliver to the right one</td><td>The code, key, name and push token go to our server, and each phone's name is shown on the other. Google creates and handles the token and installation ID.</td></tr>
 <tr><td>App settings, the count of free notifications used, and plan status</td><td>To run the app</td><td>Kept on your phone.</td></tr>
 <tr><td>Browser receiver: the browser's push address, a random access key (stored only as a hash), and the names of the phones you allow</td><td>To show notifications on our receiver web page</td><td>Our server. Notification content goes from our server to your browser's push service (Google, Apple, Mozilla or Microsoft), encrypted so that the push service cannot read it, then to your browser.</td></tr>
 </table></div>
-<p>You can limit forwarding to certain apps with the filter in the app. NotiBot has no user accounts, no ads and no analytics.</p>
+<p>You can limit forwarding to certain apps in the app. NotiBot has no user accounts, no ads and no analytics.</p>
 
 <h2>How long data is kept</h2>
 <ul>
 <li><strong>Notification content:</strong> our server passes it on and does not save it. Google may hold a message until it can be delivered, for up to four weeks. Messages sent to your Telegram bot stay in your Telegram chat until you delete them.</li>
-<li><strong>Pairing code and push token:</strong> deleted automatically 30 days after the receiving phone last registered.</li>
+<li><strong>Version 1.1 and later:</strong> the 8-digit code works once and is deleted when it is used, or after 10 minutes. Phone names are deleted within 24 hours. The connection key and push token are deleted when you disconnect the receiving phone, or automatically 30 days after the connection was last used. To stop code guessing, we keep a scrambled form of the IP address that asks for or enters codes for up to 10 minutes.</li>
+<li><strong>Versions 1.0.x:</strong> the pairing code and push token are deleted automatically 30 days after the receiving phone last registered.</li>
 <li><strong>Browser receiver:</strong> notification content is not saved on our server, except when your browser cannot use push: then it waits there for up to 2 minutes while the page is open. Received notifications are kept in that browser until you clear them. The browser's record is deleted when you press "Disconnect this browser", or 30 days after you last opened the page.</li>
 <li><strong>Technical request logs:</strong> our hosting provider may briefly log technical details of a request, such as its time and IP address. We do not write notification content to these logs.</li>
 <li><strong>Data on your phone:</strong> removed when you uninstall the app or clear its data. If Android backup is on, the app's settings may be included in your own Google backup.</li>
@@ -47,22 +48,22 @@ th,td{text-align:left;vertical-align:top;padding:.6rem .7rem;border-bottom:1px s
 <h2>Who processes data</h2>
 <p>We do not sell your data or use it for advertising. These companies handle it so that the app can work:</p>
 <ul>
-<li><strong>Telegram</strong>, when you use Telegram mode, under <a href="https://telegram.org/privacy">Telegram's privacy policy</a>.</li>
-<li><strong>Google Firebase Cloud Messaging</strong>, when you use pairing mode, under <a href="https://firebase.google.com/support/privacy">Firebase's privacy information</a>.</li>
-<li><strong>Vercel</strong> (server hosting) and <strong>Upstash</strong> (storage for pairing codes, push details and, briefly, content for a browser without push), when you use pairing mode.</li>
+<li><strong>Telegram</strong>, when you use Telegram mode in versions 1.0.x, under <a href="https://telegram.org/privacy">Telegram's privacy policy</a>.</li>
+<li><strong>Google Firebase Cloud Messaging</strong>, which delivers notifications to your connected phone, under <a href="https://firebase.google.com/support/privacy">Firebase's privacy information</a>.</li>
+<li><strong>Vercel</strong> (server hosting) and <strong>Upstash</strong> (storage for pairing codes, push details and, briefly, content for a browser without push).</li>
 <li><strong>Google Play</strong>, which handles all payments. We never see your card details.</li>
 </ul>
-<p>These companies may process data outside your country. If you enter a different relay address in the app, pairing data goes to that server instead, and its operator is responsible for it. We may also disclose data if the law requires it.</p>
+<p>These companies may process data outside your country. If you enter a different relay address in versions 1.0.x, pairing data goes to that server instead, and its operator is responsible for it. We may also disclose data if the law requires it.</p>
 
 <h2>Security</h2>
-<p>Data is encrypted in transit with HTTPS. It is not end-to-end encrypted, so the services above could technically access notification content while passing it on. Anyone with your pairing code could send to or receive from your paired phones, so keep the code private.</p>
+<p>Data is encrypted in transit with HTTPS. It is not end-to-end encrypted, so the services above could technically access notification content while passing it on. Keep your code private. In version 1.1 and later, a code only allows sending to the phone or browser that shows it. In versions 1.0.x, anyone with your pairing code could send to or receive from your paired phones.</p>
 
 <h2 id="delete-data">Your choices and deleting your data in NotiBot</h2>
 <ul>
-<li>Turn off forwarding or pairing in the app at any time.</li>
+<li>Turn off sending or disconnect in the app at any time.</li>
 <li>Remove notification access in Android settings.</li>
-<li>Delete forwarded messages in your Telegram chat.</li>
-<li>To have your pairing record deleted sooner than 30 days, email <a href="mailto:admin@srenterprisefz.com">admin@srenterprisefz.com</a> with your pairing code. You can also ask us what we hold about you.</li>
+<li>If you used Telegram mode, delete forwarded messages in your Telegram chat.</li>
+<li>To delete the connection right away, tap Disconnect on the receiving phone. For versions 1.0.x, or if you need help, email <a href="mailto:admin@srenterprisefz.com">admin@srenterprisefz.com</a>. You can also ask us what we hold about you.</li>
 </ul>
 
 <h2>Children</h2>
