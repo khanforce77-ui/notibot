@@ -90,6 +90,7 @@ public class FcmService extends FirebaseMessagingService {
                 ? new Notification.Builder(ctx, CHANNEL_ID)
                 : new Notification.Builder(ctx);
         nb.setSmallIcon(R.drawable.ic_bell)
+                .setColor(ctx.getColor(R.color.brand))
                 .setContentTitle(title)
                 .setContentText(body)
                 .setStyle(new Notification.BigTextStyle().bigText(body))

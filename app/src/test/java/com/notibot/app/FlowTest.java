@@ -213,6 +213,30 @@ public class FlowTest {
         shot(p.get(), "9-plans");
     }
 
+    /** Draws the notifications this app posts, exactly as Android lays them out. */
+    @Test
+    public void receivedNotifications() throws Exception {
+        android.app.NotificationManager nm = app.getSystemService(android.app.NotificationManager.class);
+        String[][] in = {{"WhatsApp", "Ali \u2014 Salam bhai, kal milte hain?"},
+                {"Gmail", "Bank Alert \u2014 Your statement for December is ready"},
+                {"Messages", "+971 50 000 0000 \u2014 Your code is 123456"}};
+        Activity a = Robolectric.buildActivity(Activity.class).setup().get();
+        for (int i = 0; i < in.length; i++) {
+            FcmService.show(app, in[i][0], in[i][1], MainActivity.class);
+            Notification[] all = shadowOf(nm).getAllNotifications().toArray(new Notification[0]);
+            assertEquals(i + 1, all.length);
+            Notification n = all[i];
+            assertEquals(in[i][0], n.extras.getString(Notification.EXTRA_TITLE));
+            View v = Notification.Builder.recoverBuilder(app, n).createBigContentView()
+                    .apply(app, new android.widget.FrameLayout(a));
+            int w = Math.round(387 * a.getResources().getDisplayMetrics().density);
+            v.measure(View.MeasureSpec.makeMeasureSpec(w, View.MeasureSpec.EXACTLY),
+                    View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED));
+            v.layout(0, 0, w, v.getMeasuredHeight());
+            save(v, "note-" + i);
+        }
+    }
+
     // ---- helpers ----
 
     private void open() { c = Robolectric.buildActivity(MainActivity.class).setup(); }
@@ -281,7 +305,10 @@ public class FlowTest {
 
     private static void shot(Activity a, String name) throws Exception {
         shadowOf(Looper.getMainLooper()).idle();
-        View v = a.getWindow().getDecorView();
+        save(a.getWindow().getDecorView(), name);
+    }
+
+    private static void save(View v, String name) throws Exception {
         Bitmap b = Bitmap.createBitmap(v.getWidth(), v.getHeight(), Bitmap.Config.ARGB_8888);
         v.draw(new Canvas(b));
         File dir = new File("build/screens");
