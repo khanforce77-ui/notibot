@@ -46,6 +46,11 @@ export async function addReceiver(code, fcmToken) {
   await run('EXPIRE', key, TTL_SECONDS);
 }
 
+// Keeps a pairing alive while it is in use, so it does not end after 30 days.
+export async function touchReceivers(code) {
+  await run('EXPIRE', PREFIX + code, TTL_SECONDS);
+}
+
 export async function removeReceiver(code, fcmToken) {
   await run('SREM', PREFIX + code, fcmToken);
 }
@@ -53,4 +58,24 @@ export async function removeReceiver(code, fcmToken) {
 export async function getReceivers(code) {
   const members = await run('SMEMBERS', PREFIX + code);
   return Array.isArray(members) ? members : [];
+}
+
+// ---- short-lived values for connecting two phones (see api/pair.js) ----
+
+/** Returns true if the value was stored. */
+export async function setValue(key, value, ttlSeconds, { onlyIfNew = false } = {}) {
+  const args = ['SET', key, value, 'EX', ttlSeconds];
+  if (onlyIfNew) args.push('NX');
+  return (await run(...args)) === 'OK';
+}
+
+export const getValue = (key) => run('GET', key);
+export const takeValue = (key) => run('GETDEL', key); // read and delete in one step
+export const deleteValue = (key) => run('DEL', key);
+
+export const countOf = async (key) => Number(await run('GET', key)) || 0;
+
+export async function bumpCount(key, windowSeconds) {
+  await run('SET', key, 0, 'EX', windowSeconds, 'NX');
+  return Number(await run('INCR', key));
 }

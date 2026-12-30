@@ -27,6 +27,10 @@ export function requireSecret(req, res) {
   return false;
 }
 
+export function isValidFcmToken(t) {
+  return typeof t === 'string' && t.trim().length >= 20 && t.length <= 4096;
+}
+
 // A pairing code: 6–64 chars, letters/digits/dash/underscore. Keep it long
 // and random (the app generates one) so others cannot guess it.
 export function isValidCode(code) {

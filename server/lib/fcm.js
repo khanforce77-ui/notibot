@@ -53,6 +53,15 @@ async function accessToken() {
   return token;
 }
 
+// FCM refuses messages over 4096 bytes, so long texts are shortened to fit.
+export function clip(text, maxBytes) {
+  const buf = Buffer.from(String(text || ''), 'utf8');
+  if (buf.length <= maxBytes) return buf.toString('utf8');
+  let end = maxBytes - 3; // room for the ellipsis
+  while (end > 0 && (buf[end] & 0xc0) === 0x80) end--; // never cut inside a character
+  return buf.subarray(0, end).toString('utf8') + '\u2026';
+}
+
 /**
  * Push one notification to a single device token.
  * Returns { ok: true } or { ok: false, status, unregistered }.
@@ -64,7 +73,7 @@ export async function sendToToken(fcmToken, { title, body, data }) {
   const message = {
     message: {
       token: fcmToken,
-      notification: { title: title || 'Notification', body: body || '' },
+      notification: { title: clip(title, 300) || 'Notification', body: clip(body, 2500) },
       android: {
         priority: 'high',
         notification: { sound: 'default', channel_id: 'notibot_relay' },
@@ -91,6 +100,6 @@ export async function sendToToken(fcmToken, { title, body, data }) {
   // A token that no longer exists should be dropped by the caller.
   const unregistered =
     res.status === 404 ||
-    /UNREGISTERED|INVALID_ARGUMENT/i.test(errText);
+    /UNREGISTERED|registration token/i.test(errText);
   return { ok: false, status: res.status, unregistered, error: errText };
 }

@@ -2,9 +2,10 @@
 // Body: { "code": "<pairing code>", "app": "WhatsApp", "title": "...", "body": "..." }
 // Called by a SENDER phone for each notification it wants relayed.
 
-import { getReceivers, removeReceiver } from '../lib/store.js';
+import { getReceivers, removeReceiver, touchReceivers } from '../lib/store.js';
 import { sendToToken } from '../lib/fcm.js';
 import { readJson, requireSecret, isValidCode } from '../lib/http.js';
+import { isSendKey } from '../lib/keys.js';
 
 export default async function handler(req, res) {
   if (req.method !== 'POST') {
@@ -29,13 +30,15 @@ export default async function handler(req, res) {
     const notifTitle = app ? String(app) : 'NotiBot';
     const notifBody = [title, body].filter(Boolean).join(' — ') || '(no content)';
 
+    if (isSendKey(code)) await touchReceivers(code.trim());
+
     let delivered = 0;
     await Promise.all(
       receivers.map(async (tok) => {
         const r = await sendToToken(tok, {
           title: notifTitle,
           body: notifBody,
-          data: { app: String(app || ''), code: String(code) },
+          data: { app: String(app || '').slice(0, 100), code: String(code) },
         });
         if (r.ok) {
           delivered++;

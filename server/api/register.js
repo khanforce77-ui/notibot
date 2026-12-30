@@ -1,9 +1,11 @@
 // POST /api/register
-// Body: { "code": "<pairing code>", "fcmToken": "<device FCM token>" }
+// Body: { "receiverKey": "<secret key>", "fcmToken": "<device FCM token>" }   app 1.1+
+//   or: { "code": "<pairing code>", "fcmToken": "<device FCM token>" }        app 1.0.x
 // Called by a RECEIVER phone so the relay knows where to push.
 
 import { addReceiver } from '../lib/store.js';
 import { readJson, requireSecret, isValidCode } from '../lib/http.js';
+import { isReceiverKey, isSendKey, sendKeyFor } from '../lib/keys.js';
 
 export default async function handler(req, res) {
   if (req.method !== 'POST') {
@@ -13,8 +15,11 @@ export default async function handler(req, res) {
   if (!requireSecret(req, res)) return;
 
   try {
-    const { code, fcmToken } = await readJson(req);
-    if (!isValidCode(code)) {
+    const { code: oldCode, receiverKey, fcmToken } = await readJson(req);
+    const code = isReceiverKey(receiverKey) ? sendKeyFor(receiverKey) : oldCode;
+    // A send key only allows sending. Accepting it here would let the sender's side
+    // read what other phones send, so a receiver must prove it has the receiver key.
+    if (!isValidCode(code) || (code === oldCode && isSendKey(oldCode))) {
       res.status(400).json({ ok: false, error: 'Invalid pairing code' });
       return;
     }

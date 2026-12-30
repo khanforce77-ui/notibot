@@ -4,6 +4,7 @@
   "private": true,
   "description": "NotiBot pairing relay: forwards notifications phone-to-phone via FCM, paired by a code.",
   "type": "module",
+  "scripts": { "test": "node --test" },
   "engines": {
     "node": ">=18"
   },
