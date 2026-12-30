@@ -16,6 +16,7 @@ public class Entitlement {
     private static final String NAME = "entitlement";
     private static final String K_COUNT = "free_count";
     private static final String K_DAYPASS_EXP = "daypass_exp";
+    private static final String K_DAYPASS_TOKEN = "daypass_token";
     private static final String K_SUB = "sub_active";
     private static final String K_LOCK_NOTIFIED = "lock_notified";
 
@@ -42,10 +43,13 @@ public class Entitlement {
         return sp(c).getLong(K_DAYPASS_EXP, 0L);
     }
 
-    public static void grantDayPass(Context c) {
+    /** Unlocks 24 hours, once per purchase: the same token never grants a second day. */
+    public static synchronized void grantDayPass(Context c, String purchaseToken) {
+        if (purchaseToken.equals(sp(c).getString(K_DAYPASS_TOKEN, null))) return;
         long exp = System.currentTimeMillis() + 24L * 60 * 60 * 1000;
         sp(c).edit().putLong(K_DAYPASS_EXP, exp)
-                .putBoolean(K_LOCK_NOTIFIED, false).apply();
+                .putString(K_DAYPASS_TOKEN, purchaseToken)
+                .putBoolean(K_LOCK_NOTIFIED, false).commit();
     }
 
     public static boolean subActive(Context c) { return sp(c).getBoolean(K_SUB, false); }

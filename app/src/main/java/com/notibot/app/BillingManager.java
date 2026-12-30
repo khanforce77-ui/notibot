@@ -152,15 +152,18 @@ public class BillingManager implements PurchasesUpdatedListener {
 
         boolean isDayPass = p.getProducts().contains(Entitlement.DAY_PASS);
 
+        BillingClient client = this.client;
         if (isDayPass) {
-            Entitlement.grantDayPass(appCtx);
-            // consume so it can be bought again next day
+            Entitlement.grantDayPass(appCtx, p.getPurchaseToken());
+            // consume so it can be bought again next day; if this fails,
+            // refreshPurchases() finds the purchase again and retries
+            if (client == null) return;
             ConsumeParams cp = ConsumeParams.newBuilder()
                     .setPurchaseToken(p.getPurchaseToken()).build();
             client.consumeAsync(cp, (r, token) -> { });
         } else {
             Entitlement.setSubActive(appCtx, true);
-            if (!p.isAcknowledged()) {
+            if (client != null && !p.isAcknowledged()) {
                 AcknowledgePurchaseParams ap = AcknowledgePurchaseParams.newBuilder()
                         .setPurchaseToken(p.getPurchaseToken()).build();
                 client.acknowledgePurchase(ap, r -> { });
@@ -169,12 +172,24 @@ public class BillingManager implements PurchasesUpdatedListener {
         notifyUi();
     }
 
-    /** Re-check active subscriptions (call on app start). */
+    /**
+     * Re-check purchases with Google Play: active subscriptions, and day passes that
+     * were paid for but never unlocked (for example the app closed during the purchase).
+     */
     public void refreshPurchases() {
-        if (client == null) return;
+        BillingClient client = this.client;
+        if (client == null || !client.isReady()) return;
+        client.queryPurchasesAsync(
+                QueryPurchasesParams.newBuilder().setProductType(BillingClient.ProductType.INAPP).build(),
+                (res, purchases) -> {
+                    if (res.getResponseCode() != BillingClient.BillingResponseCode.OK) return;
+                    for (Purchase p : purchases) handlePurchase(p);
+                });
         client.queryPurchasesAsync(
                 QueryPurchasesParams.newBuilder().setProductType(BillingClient.ProductType.SUBS).build(),
                 (res, purchases) -> {
+                    // an error says nothing about the subscription, so keep the last known state
+                    if (res.getResponseCode() != BillingClient.BillingResponseCode.OK) return;
                     boolean active = false;
                     if (purchases != null) {
                         for (Purchase p : purchases) {
