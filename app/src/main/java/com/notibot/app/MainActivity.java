@@ -59,6 +59,11 @@ public class MainActivity extends Activity {
 
     private String screen = HOME;
     private boolean resumed;
+
+    // App-lock: unlocked for this process until it goes to the background for a while.
+    private static final long RELOCK_MS = 30_000;
+    private static boolean sUnlocked;
+    private static long sBackgroundedAt;
     private final Handler ui = new Handler(Looper.getMainLooper());
     private final ExecutorService exec = Executors.newSingleThreadExecutor();
 
@@ -84,6 +89,10 @@ public class MainActivity extends Activity {
     protected void onResume() {
         super.onResume();
         resumed = true;
+        // Re-lock if the app has been in the background for a while.
+        if (Lock.isSet(this) && sBackgroundedAt > 0
+                && System.currentTimeMillis() - sBackgroundedAt > RELOCK_MS) sUnlocked = false;
+        if (locked()) { render(); return; }
         // Coming back from Android's settings or the plans page can change what to show,
         // but must not wipe a half-typed code.
         if (!ENTER.equals(screen) || findViewById(R.id.code_input) == null) render();
@@ -98,6 +107,12 @@ public class MainActivity extends Activity {
         super.onPause();
         resumed = false;
         ui.removeCallbacksAndMessages(null);
+    }
+
+    @Override
+    protected void onStop() {
+        super.onStop();
+        sBackgroundedAt = System.currentTimeMillis();
     }
 
     @Override
@@ -126,6 +141,7 @@ public class MainActivity extends Activity {
         ui.removeCallbacksAndMessages(null);
         codeTv = null;
         getWindow().clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+        if (locked()) { showLock(); return; }
         if (!Prefs.consented(this)) showConsent();
         else if (Prefs.isSender(this)) {
             if (!accessGranted()) showAccess();
@@ -532,8 +548,116 @@ public class MainActivity extends Activity {
         if (admin) u.link(ad, "Turn off protection", 8, this::removeAdmin);
         else u.primary(ad, "Turn on", 10, this::addAdmin);
 
+        boolean pin = Lock.isSet(this);
+        LinearLayout lk = u.card(14);
+        u.bold(lk, "App lock (PIN)", 17, pin ? Ui.GREEN : Ui.INK, 0);
+        u.text(lk, pin
+                ? "On. NotiBot asks for your PIN when it is opened. Forwarding keeps working "
+                + "while it is locked."
+                : "Ask for a PIN to open NotiBot, so nobody else can open it and change these "
+                + "settings.", 15, Ui.GREY, 4);
+        if (pin) {
+            u.secondary(lk, "Change PIN", 10, () -> setPinDialog(true));
+            u.link(lk, "Turn off app lock", 6, this::removePin);
+        } else {
+            u.primary(lk, "Set a PIN", 10, () -> setPinDialog(false));
+        }
+
         u.fill();
         u.link(u.root, "Privacy policy", 16, this::openPrivacy);
+    }
+
+    // ---- app-open PIN lock ----
+
+    private boolean locked() { return Lock.isSet(this) && !sUnlocked; }
+
+    private void showLock() {
+        Ui u = new Ui(this, null);
+        u.root.addView(u.badge(R.drawable.ic_bell, Ui.BLUE, 64));
+        u.title("Enter PIN").setLayoutParams(u.row(16));
+        u.text(u.root, "NotiBot is locked on this phone.", 16, Ui.GREY, 6);
+
+        EditText in = new EditText(this);
+        in.setInputType(InputType.TYPE_CLASS_NUMBER | InputType.TYPE_NUMBER_VARIATION_PASSWORD);
+        in.setHint("PIN");
+        in.setHintTextColor(0xFFB9C7D0);
+        in.setTextColor(Ui.INK);
+        in.setTextSize(30);
+        in.setGravity(Gravity.CENTER);
+        in.setLetterSpacing(0.2f);
+        in.setBackground(u.shape(Ui.WHITE, 16, Ui.BLUE));
+        in.setPadding(u.dp(12), u.dp(16), u.dp(12), u.dp(16));
+        in.setContentDescription("PIN");
+        u.root.addView(in, u.row(24));
+
+        TextView msg = u.text(u.root, "", 15, Ui.AMBER, 10);
+        msg.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);
+        u.primary(u.root, "Unlock", 10, () -> {
+            if (Lock.check(this, in.getText().toString())) {
+                sUnlocked = true;
+                in.setText("");
+                render();
+            } else {
+                in.setText("");
+                msg.setText("Wrong PIN. Try again.");
+            }
+        });
+        u.link(u.root, "Forgot PIN?", 8, this::forgotPin);
+        getWindow().setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_STATE_VISIBLE
+                | WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE);
+        in.requestFocus();
+    }
+
+    private void setPinDialog(boolean change) {
+        final EditText in = new EditText(this);
+        in.setInputType(InputType.TYPE_CLASS_NUMBER | InputType.TYPE_NUMBER_VARIATION_PASSWORD);
+        in.setHint("PIN (at least 4 digits)");
+        int pad = Math.round(20 * getResources().getDisplayMetrics().density);
+        LinearLayout box = new LinearLayout(this);
+        box.setPadding(pad, pad / 2, pad, 0);
+        box.addView(in);
+        new AlertDialog.Builder(this)
+                .setTitle(change ? "Change PIN" : "Set a PIN")
+                .setMessage("If you forget this PIN, the only way to reset it is to clear "
+                        + "NotiBot's data in Android settings, which also clears its other "
+                        + "settings. There is no other recovery.")
+                .setView(box)
+                .setNegativeButton("Cancel", null)
+                .setPositiveButton("Save", (d, w) -> {
+                    String p = in.getText().toString().trim();
+                    if (p.length() < 4) {
+                        toast("Use at least 4 digits");
+                    } else {
+                        Lock.setPin(this, p);
+                        sUnlocked = true;
+                        toast("App lock is on");
+                        render();
+                    }
+                })
+                .show();
+    }
+
+    private void removePin() {
+        new AlertDialog.Builder(this)
+                .setTitle("Turn off app lock?")
+                .setMessage("NotiBot will open without a PIN.")
+                .setNegativeButton("Cancel", null)
+                .setPositiveButton("Turn off", (d, w) -> { Lock.clear(this); render(); })
+                .show();
+    }
+
+    private void forgotPin() {
+        new AlertDialog.Builder(this)
+                .setTitle("Forgot your PIN?")
+                .setMessage("For your security there is no backdoor. To reset the PIN, open "
+                        + "Android Settings \u2192 Apps \u2192 NotiBot \u2192 Storage \u2192 Clear "
+                        + "data. This removes the PIN and NotiBot's other settings, so you set "
+                        + "it up again.")
+                .setPositiveButton("Open app settings", (d, w) -> open(
+                        new Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+                                Uri.parse("package:" + getPackageName()))))
+                .setNegativeButton("Close", null)
+                .show();
     }
 
     /** A status card with an action button shown only until the step is done. */
