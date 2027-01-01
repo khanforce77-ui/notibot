@@ -28,6 +28,11 @@ jobs:
 
       - name: Set up Android SDK
         uses: android-actions/setup-android@v3
+        with:
+          # Don't let the action install its default packages (it tries the
+          # removed legacy "tools" package and fails). We install what we need
+          # in the next step.
+          packages: ''
 
       - name: Install SDK packages
         run: |
