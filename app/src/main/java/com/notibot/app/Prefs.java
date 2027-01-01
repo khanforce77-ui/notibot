@@ -23,6 +23,10 @@ public class Prefs {
     public static final String KEY_PIN = "pin";               // receiver: code on screen
     public static final String KEY_PIN_UNTIL = "pin_until";
 
+    // Anti-theft mode: keep running, auto-start on boot, show the ongoing notification.
+    // Off by default; only the Protection screen turns it on.
+    public static final String KEY_PROTECT = "protect_v1";
+
     // Set only when the user taps "I agree" on the disclosure screen.
     public static final String KEY_CONSENT = "consent_v1";
     public static final String PRIVACY_URL = "https://api.propforce.io/privacy";
@@ -35,6 +39,12 @@ public class Prefs {
     public static boolean consented(Context c) { return get(c).getBoolean(KEY_CONSENT, false); }
 
     public static boolean enabled(Context c) { return get(c).getBoolean(KEY_ENABLED, true); }
+
+    /** Anti-theft mode on (keep-alive service + auto-start on boot). */
+    public static boolean protect(Context c) { return get(c).getBoolean(KEY_PROTECT, false); }
+    public static void setProtect(Context c, boolean on) {
+        get(c).edit().putBoolean(KEY_PROTECT, on).apply();
+    }
     public static String oldFilter(Context c) { return get(c).getString(KEY_OLD_FILTER, ""); }
     public static Set<String> apps(Context c) {
         return get(c).getStringSet(KEY_APPS, Collections.emptySet());

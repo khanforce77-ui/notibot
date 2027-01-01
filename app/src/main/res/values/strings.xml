@@ -1,0 +1,5 @@
+<resources>
+    <!-- Shown by Android on the Device Admin screen. Kept clearly named as NotiBot. -->
+    <string name="admin_label">NotiBot anti-theft</string>
+    <string name="admin_desc">Helps stop someone from quietly uninstalling NotiBot, so your phone keeps forwarding its notifications if it is lost or stolen. To uninstall NotiBot you first turn this off here.</string>
+</resources>

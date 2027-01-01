@@ -84,7 +84,7 @@ public class NotiListenerService extends NotificationListenerService {
             return;
         }
         BillingManager.refreshIfOld(this);
-        boolean premium = Entitlement.dayPassActive(this) || Entitlement.subActive(this);
+        boolean premium = Entitlement.premium(this);
         if (!premium && Entitlement.count(this) >= Entitlement.FREE_LIMIT) {
             tellLimitReached();
             return; // locked: stop forwarding

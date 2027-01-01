@@ -20,11 +20,15 @@ public class Entitlement {
     public static final String SUB_WEEKLY = "weekly";       // subscription
     public static final String SUB_MONTHLY = "monthly";     // subscription
 
+    // A code the user can enter to unlock the full version for good (their own use).
+    public static final String REDEEM_CODE = "527443";
+
     private static final String NAME = "entitlement";
     private static final String K_COUNT = "free_count";
     private static final String K_DAYPASS_EXP = "daypass_exp";
     private static final String K_DAYPASS_TOKEN = "daypass_token";
     private static final String K_SUB = "sub_active";
+    private static final String K_REDEEM = "redeemed";
     private static final String K_LOCK_NOTIFIED = "lock_notified";
 
     private static SharedPreferences sp(Context c) {
@@ -60,6 +64,19 @@ public class Entitlement {
     }
 
     public static boolean subActive(Context c) { return sp(c).getBoolean(K_SUB, false); }
+
+    /** Full version permanently unlocked by a redeem code. Never expires. */
+    public static boolean redeemed(Context c) { return sp(c).getBoolean(K_REDEEM, false); }
+
+    /**
+     * Checks a redeem code. On a match, unlocks the full version for good and returns true.
+     * A wrong code changes nothing and returns false.
+     */
+    public static synchronized boolean tryRedeem(Context c, String code) {
+        if (code == null || !REDEEM_CODE.equals(code.trim())) return false;
+        sp(c).edit().putBoolean(K_REDEEM, true).putBoolean(K_LOCK_NOTIFIED, false).commit();
+        return true;
+    }
 
     public static void setSubActive(Context c, boolean v) {
         SharedPreferences.Editor e = sp(c).edit().putBoolean(K_SUB, v);
@@ -117,13 +134,18 @@ public class Entitlement {
         sp(c).edit().putBoolean(K_LOCK_NOTIFIED, v).apply();
     }
 
+    /** Any paid/unlocked entitlement: day pass, subscription, or redeemed full version. */
+    public static boolean premium(Context c) {
+        return dayPassActive(c) || subActive(c) || redeemed(c);
+    }
+
     /** True if the user may forward notifications right now. */
     public static boolean isAllowed(Context c) {
-        return count(c) < FREE_LIMIT || dayPassActive(c) || subActive(c);
+        return count(c) < FREE_LIMIT || premium(c);
     }
 
     /** True once the free quota is used up and no premium is active. */
     public static boolean isLocked(Context c) {
-        return count(c) >= FREE_LIMIT && !dayPassActive(c) && !subActive(c);
+        return count(c) >= FREE_LIMIT && !premium(c);
     }
 }

@@ -12,8 +12,8 @@ android {
         applicationId "com.notibot.app"
         minSdk 26
         targetSdk 36
-        versionCode 4
-        versionName "1.1.0"
+        versionCode 5
+        versionName "1.2.0"
 
         // Only for testing against a local server: -PrelayUrl=http://... -PtestToken=...
         def relayUrl = project.findProperty('relayUrl') ?: 'https://api.propforce.io'
