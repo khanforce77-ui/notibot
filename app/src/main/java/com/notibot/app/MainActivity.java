@@ -1,6 +1,7 @@
 package com.notibot.app;
 
 import android.Manifest;
+import android.annotation.SuppressLint;
 import android.app.Activity;
 import android.app.AlertDialog;
 import android.app.NotificationManager;
@@ -15,6 +16,7 @@ import android.os.Build;
 import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
+import android.os.PowerManager;
 import android.provider.Settings;
 import android.text.Editable;
 import android.text.InputFilter;
@@ -51,7 +53,7 @@ import java.util.function.Supplier;
  */
 public class MainActivity extends Activity {
 
-    private static final String HOME = "home", ENTER = "enter", CODE = "code";
+    private static final String HOME = "home", ENTER = "enter", CODE = "code", PROTECT = "protect";
     private static final long POLL_MS = 3000;
 
     private String screen = HOME;
@@ -86,6 +88,8 @@ public class MainActivity extends Activity {
         if (!ENTER.equals(screen) || findViewById(R.id.code_input) == null) render();
         refreshReceiver();
         BillingManager.refreshIfOld(this);
+        // If anti-theft is on, make sure the keep-alive service is running.
+        if (Prefs.protect(this) && Prefs.isSender(this)) ForwarderService.start(this);
     }
 
     @Override
@@ -122,7 +126,11 @@ public class MainActivity extends Activity {
         codeTv = null;
         getWindow().clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
         if (!Prefs.consented(this)) showConsent();
-        else if (Prefs.isSender(this)) { if (accessGranted()) showSending(); else showAccess(); }
+        else if (Prefs.isSender(this)) {
+            if (!accessGranted()) showAccess();
+            else if (PROTECT.equals(screen)) showProtect();
+            else showSending();
+        }
         else if (Prefs.isReceiver(this) && Prefs.connected(this) && !CODE.equals(screen)) showReceiving();
         else if (Prefs.isReceiver(this) || CODE.equals(screen)) { screen = CODE; showCode(); }
         else if (ENTER.equals(screen)) showEnter();
@@ -464,6 +472,9 @@ public class MainActivity extends Activity {
                 : Prefs.oldFilter(this).trim().isEmpty() ? "All apps" : "Some apps";
         u.secondary(set, "Send from: " + which, 10, this::chooseApps);
 
+        u.secondary(u.root, Prefs.protect(this)
+                ? "Anti-theft protection \u2714" : "Anti-theft protection", 14, () -> go(PROTECT));
+
         u.fill();
         if (!gone && !locked && on) {
             Button[] t = new Button[1];
@@ -473,9 +484,103 @@ public class MainActivity extends Activity {
         u.link(u.root, "Privacy policy", 0, this::openPrivacy);
     }
 
+    // ---- anti-theft protection (sender phone) ----
+
+    private void showProtect() {
+        Ui u = new Ui(this, this::leave);
+        u.title("Anti-theft protection");
+        u.text(u.root, "If this phone is lost or stolen, these keep it forwarding its "
+                + "notifications to " + peerName() + ". Everything here is visible \u2014 NotiBot "
+                + "keeps its own name and icon, shows an ongoing notification, and you can "
+                + "uninstall it normally any time.", 16, Ui.GREY, 8);
+
+        LinearLayout lock = u.card(20);
+        u.bold(lock, "Your screen lock is the real protection", 17, Ui.INK, 0);
+        u.text(lock, "Set a strong PIN, pattern or fingerprint, and turn on Find My Device. "
+                + "That is what actually keeps a thief out.", 15, Ui.GREY, 4);
+
+        LinearLayout m = u.card(16);
+        Switch sw = new Switch(this);
+        sw.setText("Keep running & start on reboot");
+        sw.setTextSize(17);
+        sw.setTextColor(Ui.INK);
+        sw.setMinHeight(u.dp(48));
+        sw.setChecked(Prefs.protect(this));
+        sw.setOnCheckedChangeListener((v, on) -> setProtect(on));
+        m.addView(sw);
+        u.text(m, "Shows an ongoing \u201cNotiBot is on\u201d notification and brings forwarding "
+                + "back by itself after the phone restarts.", 14, Ui.GREY, 8);
+
+        step(u, "Notification access", accessGranted(),
+                accessGranted() ? "On." : "Needed so NotiBot can read this phone's notifications.",
+                "Turn on", this::openAccess);
+
+        boolean batt = ignoringBattery();
+        step(u, "Ignore battery saver", batt,
+                batt ? "On." : "Stops Android from shutting NotiBot down in the background.",
+                "Allow", this::askBattery);
+
+        u.fill();
+        u.link(u.root, "Privacy policy", 16, this::openPrivacy);
+    }
+
+    /** A status card with an action button shown only until the step is done. */
+    private void step(Ui u, String title, boolean done, String detail, String action, Runnable go) {
+        LinearLayout c = u.card(14);
+        u.bold(c, title, 17, done ? Ui.GREEN : Ui.INK, 0);
+        u.text(c, detail, 15, Ui.GREY, 4);
+        if (!done) u.primary(c, action, 10, go);
+    }
+
+    private void setProtect(boolean on) {
+        Prefs.setProtect(this, on);
+        if (on) ForwarderService.start(this); else ForwarderService.stop(this);
+        ui.post(this::render);
+    }
+
+    private boolean ignoringBattery() {
+        PowerManager pm = getSystemService(PowerManager.class);
+        return pm != null && pm.isIgnoringBatteryOptimizations(getPackageName());
+    }
+
+    @SuppressLint("BatteryLife")
+    private void askBattery() {
+        Intent i = new Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS,
+                Uri.parse("package:" + getPackageName()));
+        if (!open(i)) open(new Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS));
+    }
+
+    /** Lets the user type an unlock code to turn on the full version for good. */
+    private void redeemDialog() {
+        final EditText in = new EditText(this);
+        in.setInputType(InputType.TYPE_CLASS_NUMBER);
+        in.setHint("Enter code");
+        int pad = Math.round(20 * getResources().getDisplayMetrics().density);
+        LinearLayout box = new LinearLayout(this);
+        box.setPadding(pad, pad / 2, pad, 0);
+        box.addView(in);
+        new AlertDialog.Builder(this)
+                .setTitle("Redeem a code")
+                .setMessage("Enter your unlock code to turn on the full version on this phone.")
+                .setView(box)
+                .setNegativeButton("Cancel", null)
+                .setPositiveButton("Redeem", (d, w) -> {
+                    if (Entitlement.tryRedeem(this, in.getText().toString())) {
+                        toast("Full version unlocked.");
+                        render();
+                    } else {
+                        toast("That code did not work.");
+                    }
+                })
+                .show();
+    }
+
     private void planCard(Ui u) {
         LinearLayout plan = u.card(20);
-        if (Entitlement.subActive(this) || Entitlement.dayPassActive(this)) {
+        if (Entitlement.redeemed(this)) {
+            u.bold(plan, "Full version unlocked", 17, Ui.INK, 0);
+            u.text(plan, "Unlocked with a redeem code. No limit.", 15, Ui.GREY, 4);
+        } else if (Entitlement.subActive(this) || Entitlement.dayPassActive(this)) {
             u.bold(plan, "Premium is on", 17, Ui.INK, 0);
             u.text(plan, Entitlement.subActive(this) ? "Subscription active"
                     : "Day pass active", 15, Ui.GREY, 4);
@@ -489,6 +594,7 @@ public class MainActivity extends Activity {
             }
             if (Entitlement.isLocked(this)) u.primary(plan, "See plans", 12, this::openPlans);
             else u.secondary(plan, "See plans", 12, this::openPlans);
+            u.link(plan, "Redeem a code", 4, this::redeemDialog);
         }
     }
 
