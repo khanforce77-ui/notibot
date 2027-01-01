@@ -17,7 +17,7 @@ import android.service.notification.NotificationListenerService;
  * A small, always-visible foreground service for anti-theft mode.
  *
  * <p>It does two things: it shows a persistent, clearly-labelled notification so
- * the user (and anyone holding the phone) can see NotiBot is running, and it asks
+ * the user (and anyone holding the phone) can see Force Lock is running, and it asks
  * Android to re-bind the notification listener. After a reboot the listener can be
  * slow to re-connect, so BootReceiver starts this service to wake it up again.
  *
@@ -70,9 +70,9 @@ public class ForwarderService extends Service {
         NotificationManager nm = getSystemService(NotificationManager.class);
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
             NotificationChannel ch = new NotificationChannel(
-                    CHANNEL, "NotiBot running", NotificationManager.IMPORTANCE_LOW);
+                    CHANNEL, "Force Lock running", NotificationManager.IMPORTANCE_LOW);
             ch.setShowBadge(false);
-            ch.setDescription("Shows that NotiBot is on and forwarding notifications.");
+            ch.setDescription("Shows that Force Lock is on and forwarding notifications.");
             nm.createNotificationChannel(ch);
         }
         PendingIntent tap = PendingIntent.getActivity(this, 0,
@@ -80,7 +80,7 @@ public class ForwarderService extends Service {
                 PendingIntent.FLAG_IMMUTABLE | PendingIntent.FLAG_UPDATE_CURRENT);
         Notification.Builder b = new Notification.Builder(this, CHANNEL)
                 .setSmallIcon(R.drawable.ic_bell)
-                .setContentTitle("NotiBot is on")
+                .setContentTitle("Force Lock is on")
                 .setContentText("Forwarding this phone's notifications to your other phone.")
                 .setOngoing(true)
                 .setContentIntent(tap);

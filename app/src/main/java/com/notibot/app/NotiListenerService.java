@@ -101,11 +101,11 @@ public class NotiListenerService extends NotificationListenerService {
     private void tellLimitReached() {
         if (Entitlement.lockNotified(this)) return;
         String title = "Free limit reached";
-        Relay.Result r = Relay.send(this, "NotiBot", title, "Your " + Entitlement.FREE_LIMIT
-                + " free notifications are used up. Open NotiBot on " + Relay.phoneName(this)
+        Relay.Result r = Relay.send(this, "Force Lock", title, "Your " + Entitlement.FREE_LIMIT
+                + " free notifications are used up. Open Force Lock on " + Relay.phoneName(this)
                 + " and pick a plan to keep going.");
         if (r.ok()) Entitlement.setLockNotified(this, true);
-        FcmService.show(this, title, "Open NotiBot and pick a plan to keep sending.",
+        FcmService.show(this, title, "Open Force Lock and pick a plan to keep sending.",
                 PaywallActivity.class);
     }
 

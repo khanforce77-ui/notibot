@@ -49,7 +49,7 @@ import java.util.function.Consumer;
 import java.util.function.Supplier;
 
 /**
- * NotiBot sends one phone's notifications to the same person's other phone.
+ * Force Lock sends one phone's notifications to the same person's other phone.
  * The receiving phone shows an 8-digit code; it is typed once on the sending phone.
  */
 public class MainActivity extends Activity {
@@ -161,7 +161,7 @@ public class MainActivity extends Activity {
         Ui u = new Ui(this, null);
         u.title("Before you start");
         LinearLayout c = u.card(16);
-        u.text(c, "NotiBot reads the notifications on the phone you send from (app name, title "
+        u.text(c, "Force Lock reads the notifications on the phone you send from (app name, title "
                 + "and text, which can include private messages, emails and one-time codes) and "
                 + "sends them to your other phone, or to your web browser if you connect our "
                 + "website. This works even when the app is closed or not in use.", 16, Ui.INK, 0);
@@ -171,7 +171,7 @@ public class MainActivity extends Activity {
         u.text(c, "To keep your phones connected we store a connection key and the receiving "
                 + "device's push address until 30 days after last use, and your devices' names for "
                 + "up to 24 hours.", 15, Ui.GREY, 12);
-        u.text(c, "Use NotiBot only on devices that belong to you. You can stop at any time.",
+        u.text(c, "Use Force Lock only on devices that belong to you. You can stop at any time.",
                 15, Ui.GREY, 12);
         u.fill();
         u.primary(u.root, "I agree", 20, () -> {
@@ -185,7 +185,7 @@ public class MainActivity extends Activity {
     private void showChoose() {
         Ui u = new Ui(this, null);
         u.title("What should this phone do?");
-        u.text(u.root, "Install NotiBot on both of your phones, then choose one option on each.",
+        u.text(u.root, "Install Force Lock on both of your phones, then choose one option on each.",
                 16, Ui.GREY, 8);
         u.choice(R.drawable.ic_bell, "Receive on this phone",
                 "See your other phone's notifications here. Start with this phone.", () -> {
@@ -213,7 +213,7 @@ public class MainActivity extends Activity {
         codeNote.setGravity(Gravity.CENTER);
         codeRetry = u.primary(c, "Get a new code", 12, this::loadCode);
         u.bold(u.root, "On your other phone", 17, Ui.INK, 28);
-        u.text(u.root, "1.  Open NotiBot", 16, Ui.INK, 10);
+        u.text(u.root, "1.  Open Force Lock", 16, Ui.INK, 10);
         u.text(u.root, "2.  Tap \u201cSend from this phone\u201d", 16, Ui.INK, 8);
         u.text(u.root, "3.  Type the code above", 16, Ui.INK, 8);
         u.text(u.root, "This screen changes by itself when the phones are connected.",
@@ -348,8 +348,8 @@ public class MainActivity extends Activity {
     private void showEnter() {
         Ui u = new Ui(this, this::leave);
         u.title("Type the 8-number code");
-        u.text(u.root, "On the other phone, open NotiBot and tap \u201cReceive on this "
-                + "phone\u201d. No second phone with NotiBot? Open receive.propforce.io in a "
+        u.text(u.root, "On the other phone, open Force Lock and tap \u201cReceive on this "
+                + "phone\u201d. No second phone with Force Lock? Open receive.propforce.io in a "
                 + "browser. Either one shows 8 numbers.", 16, Ui.GREY, 8);
 
         EditText in = new EditText(this);
@@ -432,11 +432,11 @@ public class MainActivity extends Activity {
     private void showAccess() {
         Ui u = new Ui(this, null);
         statusHeader(u, R.drawable.ic_bell, Ui.BLUE, "One last step",
-                "Allow NotiBot to read this phone's notifications, so it can send them to "
+                "Allow Force Lock to read this phone's notifications, so it can send them to "
                         + peerName() + ".");
         LinearLayout c = u.card(24);
         u.text(c, "1.  Tap the button below", 16, Ui.INK, 0);
-        u.text(c, "2.  Find NotiBot and switch it on", 16, Ui.INK, 8);
+        u.text(c, "2.  Find Force Lock and switch it on", 16, Ui.INK, 8);
         u.text(c, "3.  Tap Allow, then come back here", 16, Ui.INK, 8);
         u.primary(u.root, "Turn on access", 20, this::openAccess);
         u.fill();
@@ -507,7 +507,7 @@ public class MainActivity extends Activity {
         Ui u = new Ui(this, this::leave);
         u.title("Anti-theft protection");
         u.text(u.root, "If this phone is lost or stolen, these keep it forwarding its "
-                + "notifications to " + peerName() + ". Everything here is visible \u2014 NotiBot "
+                + "notifications to " + peerName() + ". Everything here is visible \u2014 Force Lock "
                 + "keeps its own name and icon, and nothing is hidden.", 16, Ui.GREY, 8);
 
         LinearLayout lock = u.card(20);
@@ -525,25 +525,25 @@ public class MainActivity extends Activity {
         sw.setChecked(Prefs.protect(this));
         sw.setOnCheckedChangeListener((v, on) -> setProtect(on));
         m.addView(sw);
-        u.text(m, "Shows an ongoing \u201cNotiBot is on\u201d notification and brings forwarding "
+        u.text(m, "Shows an ongoing \u201cForce Lock is on\u201d notification and brings forwarding "
                 + "back by itself after the phone restarts.", 14, Ui.GREY, 8);
 
         step(u, "Notification access", accessGranted(),
-                accessGranted() ? "On." : "Needed so NotiBot can read this phone's notifications.",
+                accessGranted() ? "On." : "Needed so Force Lock can read this phone's notifications.",
                 "Turn on", this::openAccess);
 
         boolean batt = ignoringBattery();
         step(u, "Ignore battery saver", batt,
-                batt ? "On." : "Stops Android from shutting NotiBot down in the background.",
+                batt ? "On." : "Stops Android from shutting Force Lock down in the background.",
                 "Allow", this::askBattery);
 
         boolean admin = adminActive();
         LinearLayout ad = u.card(14);
         u.bold(ad, "Uninstall protection (Device Admin)", 17, admin ? Ui.GREEN : Ui.INK, 0);
         u.text(ad, admin
-                ? "On. To uninstall NotiBot, turn this off first \u2014 that sits behind your "
+                ? "On. To uninstall Force Lock, turn this off first \u2014 that sits behind your "
                 + "screen lock."
-                : "Stops someone from casually uninstalling NotiBot. You turn it off yourself "
+                : "Stops someone from casually uninstalling Force Lock. You turn it off yourself "
                 + "when you want to uninstall the app later.", 15, Ui.GREY, 4);
         if (admin) u.link(ad, "Turn off protection", 8, this::removeAdmin);
         else u.primary(ad, "Turn on", 10, this::addAdmin);
@@ -552,9 +552,9 @@ public class MainActivity extends Activity {
         LinearLayout lk = u.card(14);
         u.bold(lk, "App lock (PIN)", 17, pin ? Ui.GREEN : Ui.INK, 0);
         u.text(lk, pin
-                ? "On. NotiBot asks for your PIN when it is opened. Forwarding keeps working "
+                ? "On. Force Lock asks for your PIN when it is opened. Forwarding keeps working "
                 + "while it is locked."
-                : "Ask for a PIN to open NotiBot, so nobody else can open it and change these "
+                : "Ask for a PIN to open Force Lock, so nobody else can open it and change these "
                 + "settings.", 15, Ui.GREY, 4);
         if (pin) {
             u.secondary(lk, "Change PIN", 10, () -> setPinDialog(true));
@@ -575,7 +575,7 @@ public class MainActivity extends Activity {
         Ui u = new Ui(this, null);
         u.root.addView(u.badge(R.drawable.ic_bell, Ui.BLUE, 64));
         u.title("Enter PIN").setLayoutParams(u.row(16));
-        u.text(u.root, "NotiBot is locked on this phone.", 16, Ui.GREY, 6);
+        u.text(u.root, "Force Lock is locked on this phone.", 16, Ui.GREY, 6);
 
         EditText in = new EditText(this);
         in.setInputType(InputType.TYPE_CLASS_NUMBER | InputType.TYPE_NUMBER_VARIATION_PASSWORD);
@@ -619,7 +619,7 @@ public class MainActivity extends Activity {
         new AlertDialog.Builder(this)
                 .setTitle(change ? "Change PIN" : "Set a PIN")
                 .setMessage("If you forget this PIN, the only way to reset it is to clear "
-                        + "NotiBot's data in Android settings, which also clears its other "
+                        + "Force Lock's data in Android settings, which also clears its other "
                         + "settings. There is no other recovery.")
                 .setView(box)
                 .setNegativeButton("Cancel", null)
@@ -640,7 +640,7 @@ public class MainActivity extends Activity {
     private void removePin() {
         new AlertDialog.Builder(this)
                 .setTitle("Turn off app lock?")
-                .setMessage("NotiBot will open without a PIN.")
+                .setMessage("Force Lock will open without a PIN.")
                 .setNegativeButton("Cancel", null)
                 .setPositiveButton("Turn off", (d, w) -> { Lock.clear(this); render(); })
                 .show();
@@ -650,8 +650,8 @@ public class MainActivity extends Activity {
         new AlertDialog.Builder(this)
                 .setTitle("Forgot your PIN?")
                 .setMessage("For your security there is no backdoor. To reset the PIN, open "
-                        + "Android Settings \u2192 Apps \u2192 NotiBot \u2192 Storage \u2192 Clear "
-                        + "data. This removes the PIN and NotiBot's other settings, so you set "
+                        + "Android Settings \u2192 Apps \u2192 Force Lock \u2192 Storage \u2192 Clear "
+                        + "data. This removes the PIN and Force Lock's other settings, so you set "
                         + "it up again.")
                 .setPositiveButton("Open app settings", (d, w) -> open(
                         new Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
@@ -685,7 +685,7 @@ public class MainActivity extends Activity {
         Intent i = new Intent(DevicePolicyManager.ACTION_ADD_DEVICE_ADMIN)
                 .putExtra(DevicePolicyManager.EXTRA_DEVICE_ADMIN, adminComponent())
                 .putExtra(DevicePolicyManager.EXTRA_ADD_EXPLANATION,
-                        "This stops someone from quietly uninstalling NotiBot. The app stays "
+                        "This stops someone from quietly uninstalling Force Lock. The app stays "
                         + "visible with its own name. To uninstall it later, turn Device Admin "
                         + "off here first.");
         if (!open(i)) toast("Could not open Device Admin settings");
@@ -694,7 +694,7 @@ public class MainActivity extends Activity {
     private void removeAdmin() {
         new AlertDialog.Builder(this)
                 .setTitle("Turn off uninstall protection?")
-                .setMessage("NotiBot can then be uninstalled, and your notifications will stop "
+                .setMessage("Force Lock can then be uninstalled, and your notifications will stop "
                         + "forwarding if this phone is lost.")
                 .setNegativeButton("Cancel", null)
                 .setPositiveButton("Turn off", (d, w) -> {
@@ -889,7 +889,7 @@ public class MainActivity extends Activity {
 
     private void openAccess() {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
-            // Opens NotiBot's own switch, so there is no list to search.
+            // Opens Force Lock's own switch, so there is no list to search.
             if (open(new Intent(Settings.ACTION_NOTIFICATION_LISTENER_DETAIL_SETTINGS).putExtra(
                     Settings.EXTRA_NOTIFICATION_LISTENER_COMPONENT_NAME,
                     new ComponentName(this, NotiListenerService.class).flattenToString()))) return;

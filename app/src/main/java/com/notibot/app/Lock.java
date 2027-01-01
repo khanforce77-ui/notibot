@@ -9,7 +9,7 @@ import java.security.MessageDigest;
 import java.security.SecureRandom;
 
 /**
- * Optional app-open PIN lock. Stops someone who has the phone from opening NotiBot
+ * Optional app-open PIN lock. Stops someone who has the phone from opening Force Lock
  * and changing its settings. Forwarding keeps working while the screen is locked;
  * only the app's own screens are protected.
  *
