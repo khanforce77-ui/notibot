@@ -42,7 +42,7 @@ public class FcmService extends FirebaseMessagingService {
         Prefs.addSender(this, "paired".equals(event) ? msg.getData().get("name") : "");
         if (event == null && !mayShow(this)) return;
 
-        String title = "NotiBot";
+        String title = "Force Lock";
         String body = "";
 
         Map<String, String> data = msg.getData();

@@ -18,7 +18,7 @@ import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
 
-/** Talks to the NotiBot server (see server/api). Call from a background thread. */
+/** Talks to the Force Lock server (see server/api). Call from a background thread. */
 public class Relay {
 
     public static class Result {
@@ -87,7 +87,7 @@ public class Relay {
     }
 
     static Result sendTest(Context c) {
-        return send(c, "NotiBot", "Test", "It works! Your phones are connected.", "test");
+        return send(c, "Force Lock", "Test", "It works! Your phones are connected.", "test");
     }
 
     private static Result send(Context c, String app, String title, String body, String event) {

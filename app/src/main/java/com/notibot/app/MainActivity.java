@@ -1,9 +1,11 @@
 package com.notibot.app;
 
 import android.Manifest;
+import android.annotation.SuppressLint;
 import android.app.Activity;
 import android.app.AlertDialog;
 import android.app.NotificationManager;
+import android.app.admin.DevicePolicyManager;
 import android.content.ComponentName;
 import android.content.Intent;
 import android.content.SharedPreferences;
@@ -15,6 +17,7 @@ import android.os.Build;
 import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
+import android.os.PowerManager;
 import android.provider.Settings;
 import android.text.Editable;
 import android.text.InputFilter;
@@ -46,16 +49,21 @@ import java.util.function.Consumer;
 import java.util.function.Supplier;
 
 /**
- * NotiBot sends one phone's notifications to the same person's other phone.
+ * Force Lock sends one phone's notifications to the same person's other phone.
  * The receiving phone shows an 8-digit code; it is typed once on the sending phone.
  */
 public class MainActivity extends Activity {
 
-    private static final String HOME = "home", ENTER = "enter", CODE = "code";
+    private static final String HOME = "home", ENTER = "enter", CODE = "code", PROTECT = "protect";
     private static final long POLL_MS = 3000;
 
     private String screen = HOME;
     private boolean resumed;
+
+    // App-lock: unlocked for this process until it goes to the background for a while.
+    private static final long RELOCK_MS = 30_000;
+    private static boolean sUnlocked;
+    private static long sBackgroundedAt;
     private final Handler ui = new Handler(Looper.getMainLooper());
     private final ExecutorService exec = Executors.newSingleThreadExecutor();
 
@@ -81,11 +89,17 @@ public class MainActivity extends Activity {
     protected void onResume() {
         super.onResume();
         resumed = true;
+        // Re-lock if the app has been in the background for a while.
+        if (Lock.isSet(this) && sBackgroundedAt > 0
+                && System.currentTimeMillis() - sBackgroundedAt > RELOCK_MS) sUnlocked = false;
+        if (locked()) { render(); return; }
         // Coming back from Android's settings or the plans page can change what to show,
         // but must not wipe a half-typed code.
         if (!ENTER.equals(screen) || findViewById(R.id.code_input) == null) render();
         refreshReceiver();
         BillingManager.refreshIfOld(this);
+        // If anti-theft is on, make sure the keep-alive service is running.
+        if (Prefs.protect(this) && Prefs.isSender(this)) ForwarderService.start(this);
     }
 
     @Override
@@ -93,6 +107,12 @@ public class MainActivity extends Activity {
         super.onPause();
         resumed = false;
         ui.removeCallbacksAndMessages(null);
+    }
+
+    @Override
+    protected void onStop() {
+        super.onStop();
+        sBackgroundedAt = System.currentTimeMillis();
     }
 
     @Override
@@ -121,8 +141,13 @@ public class MainActivity extends Activity {
         ui.removeCallbacksAndMessages(null);
         codeTv = null;
         getWindow().clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+        if (locked()) { showLock(); return; }
         if (!Prefs.consented(this)) showConsent();
-        else if (Prefs.isSender(this)) { if (accessGranted()) showSending(); else showAccess(); }
+        else if (Prefs.isSender(this)) {
+            if (!accessGranted()) showAccess();
+            else if (PROTECT.equals(screen)) showProtect();
+            else showSending();
+        }
         else if (Prefs.isReceiver(this) && Prefs.connected(this) && !CODE.equals(screen)) showReceiving();
         else if (Prefs.isReceiver(this) || CODE.equals(screen)) { screen = CODE; showCode(); }
         else if (ENTER.equals(screen)) showEnter();
@@ -136,7 +161,7 @@ public class MainActivity extends Activity {
         Ui u = new Ui(this, null);
         u.title("Before you start");
         LinearLayout c = u.card(16);
-        u.text(c, "NotiBot reads the notifications on the phone you send from (app name, title "
+        u.text(c, "Force Lock reads the notifications on the phone you send from (app name, title "
                 + "and text, which can include private messages, emails and one-time codes) and "
                 + "sends them to your other phone, or to your web browser if you connect our "
                 + "website. This works even when the app is closed or not in use.", 16, Ui.INK, 0);
@@ -146,7 +171,7 @@ public class MainActivity extends Activity {
         u.text(c, "To keep your phones connected we store a connection key and the receiving "
                 + "device's push address until 30 days after last use, and your devices' names for "
                 + "up to 24 hours.", 15, Ui.GREY, 12);
-        u.text(c, "Use NotiBot only on devices that belong to you. You can stop at any time.",
+        u.text(c, "Use Force Lock only on devices that belong to you. You can stop at any time.",
                 15, Ui.GREY, 12);
         u.fill();
         u.primary(u.root, "I agree", 20, () -> {
@@ -160,7 +185,7 @@ public class MainActivity extends Activity {
     private void showChoose() {
         Ui u = new Ui(this, null);
         u.title("What should this phone do?");
-        u.text(u.root, "Install NotiBot on both of your phones, then choose one option on each.",
+        u.text(u.root, "Install Force Lock on both of your phones, then choose one option on each.",
                 16, Ui.GREY, 8);
         u.choice(R.drawable.ic_bell, "Receive on this phone",
                 "See your other phone's notifications here. Start with this phone.", () -> {
@@ -188,7 +213,7 @@ public class MainActivity extends Activity {
         codeNote.setGravity(Gravity.CENTER);
         codeRetry = u.primary(c, "Get a new code", 12, this::loadCode);
         u.bold(u.root, "On your other phone", 17, Ui.INK, 28);
-        u.text(u.root, "1.  Open NotiBot", 16, Ui.INK, 10);
+        u.text(u.root, "1.  Open Force Lock", 16, Ui.INK, 10);
         u.text(u.root, "2.  Tap \u201cSend from this phone\u201d", 16, Ui.INK, 8);
         u.text(u.root, "3.  Type the code above", 16, Ui.INK, 8);
         u.text(u.root, "This screen changes by itself when the phones are connected.",
@@ -323,8 +348,8 @@ public class MainActivity extends Activity {
     private void showEnter() {
         Ui u = new Ui(this, this::leave);
         u.title("Type the 8-number code");
-        u.text(u.root, "On the other phone, open NotiBot and tap \u201cReceive on this "
-                + "phone\u201d. No second phone with NotiBot? Open receive.propforce.io in a "
+        u.text(u.root, "On the other phone, open Force Lock and tap \u201cReceive on this "
+                + "phone\u201d. No second phone with Force Lock? Open receive.propforce.io in a "
                 + "browser. Either one shows 8 numbers.", 16, Ui.GREY, 8);
 
         EditText in = new EditText(this);
@@ -407,11 +432,11 @@ public class MainActivity extends Activity {
     private void showAccess() {
         Ui u = new Ui(this, null);
         statusHeader(u, R.drawable.ic_bell, Ui.BLUE, "One last step",
-                "Allow NotiBot to read this phone's notifications, so it can send them to "
+                "Allow Force Lock to read this phone's notifications, so it can send them to "
                         + peerName() + ".");
         LinearLayout c = u.card(24);
         u.text(c, "1.  Tap the button below", 16, Ui.INK, 0);
-        u.text(c, "2.  Find NotiBot and switch it on", 16, Ui.INK, 8);
+        u.text(c, "2.  Find Force Lock and switch it on", 16, Ui.INK, 8);
         u.text(c, "3.  Tap Allow, then come back here", 16, Ui.INK, 8);
         u.primary(u.root, "Turn on access", 20, this::openAccess);
         u.fill();
@@ -464,6 +489,9 @@ public class MainActivity extends Activity {
                 : Prefs.oldFilter(this).trim().isEmpty() ? "All apps" : "Some apps";
         u.secondary(set, "Send from: " + which, 10, this::chooseApps);
 
+        u.secondary(u.root, Prefs.protect(this)
+                ? "Anti-theft protection \u2714" : "Anti-theft protection", 14, () -> go(PROTECT));
+
         u.fill();
         if (!gone && !locked && on) {
             Button[] t = new Button[1];
@@ -473,9 +501,230 @@ public class MainActivity extends Activity {
         u.link(u.root, "Privacy policy", 0, this::openPrivacy);
     }
 
+    // ---- anti-theft protection (sender phone) ----
+
+    private void showProtect() {
+        Ui u = new Ui(this, this::leave);
+        u.title("Anti-theft protection");
+        u.text(u.root, "If this phone is lost or stolen, these keep it forwarding its "
+                + "notifications to " + peerName() + ". Everything here is visible \u2014 Force Lock "
+                + "keeps its own name and icon, and nothing is hidden.", 16, Ui.GREY, 8);
+
+        LinearLayout lock = u.card(20);
+        u.bold(lock, "Your screen lock is the real protection", 17, Ui.INK, 0);
+        u.text(lock, "Set a strong PIN, pattern or fingerprint, and turn on Find My Device. "
+                + "Without a screen lock, anyone holding the phone can undo the steps below.",
+                15, Ui.GREY, 4);
+
+        LinearLayout m = u.card(16);
+        Switch sw = new Switch(this);
+        sw.setText("Keep running & start on reboot");
+        sw.setTextSize(17);
+        sw.setTextColor(Ui.INK);
+        sw.setMinHeight(u.dp(48));
+        sw.setChecked(Prefs.protect(this));
+        sw.setOnCheckedChangeListener((v, on) -> setProtect(on));
+        m.addView(sw);
+        u.text(m, "Shows an ongoing \u201cForce Lock is on\u201d notification and brings forwarding "
+                + "back by itself after the phone restarts.", 14, Ui.GREY, 8);
+
+        step(u, "Notification access", accessGranted(),
+                accessGranted() ? "On." : "Needed so Force Lock can read this phone's notifications.",
+                "Turn on", this::openAccess);
+
+        boolean batt = ignoringBattery();
+        step(u, "Ignore battery saver", batt,
+                batt ? "On." : "Stops Android from shutting Force Lock down in the background.",
+                "Allow", this::askBattery);
+
+        boolean admin = adminActive();
+        LinearLayout ad = u.card(14);
+        u.bold(ad, "Uninstall protection (Device Admin)", 17, admin ? Ui.GREEN : Ui.INK, 0);
+        u.text(ad, admin
+                ? "On. To uninstall Force Lock, turn this off first \u2014 that sits behind your "
+                + "screen lock."
+                : "Stops someone from casually uninstalling Force Lock. You turn it off yourself "
+                + "when you want to uninstall the app later.", 15, Ui.GREY, 4);
+        if (admin) u.link(ad, "Turn off protection", 8, this::removeAdmin);
+        else u.primary(ad, "Turn on", 10, this::addAdmin);
+
+        boolean pin = Lock.isSet(this);
+        LinearLayout lk = u.card(14);
+        u.bold(lk, "App lock (PIN)", 17, pin ? Ui.GREEN : Ui.INK, 0);
+        u.text(lk, pin
+                ? "On. Force Lock asks for your PIN when it is opened. Forwarding keeps working "
+                + "while it is locked."
+                : "Ask for a PIN to open Force Lock, so nobody else can open it and change these "
+                + "settings.", 15, Ui.GREY, 4);
+        if (pin) {
+            u.secondary(lk, "Change PIN", 10, () -> setPinDialog(true));
+            u.link(lk, "Turn off app lock", 6, this::removePin);
+        } else {
+            u.primary(lk, "Set a PIN", 10, () -> setPinDialog(false));
+        }
+
+        u.fill();
+        u.link(u.root, "Privacy policy", 16, this::openPrivacy);
+    }
+
+    // ---- app-open PIN lock ----
+
+    private boolean locked() { return Lock.isSet(this) && !sUnlocked; }
+
+    private void showLock() {
+        Ui u = new Ui(this, null);
+        u.root.addView(u.badge(R.drawable.ic_bell, Ui.BLUE, 64));
+        u.title("Enter PIN").setLayoutParams(u.row(16));
+        u.text(u.root, "Force Lock is locked on this phone.", 16, Ui.GREY, 6);
+
+        EditText in = new EditText(this);
+        in.setInputType(InputType.TYPE_CLASS_NUMBER | InputType.TYPE_NUMBER_VARIATION_PASSWORD);
+        in.setHint("PIN");
+        in.setHintTextColor(0xFFB9C7D0);
+        in.setTextColor(Ui.INK);
+        in.setTextSize(30);
+        in.setGravity(Gravity.CENTER);
+        in.setLetterSpacing(0.2f);
+        in.setBackground(u.shape(Ui.WHITE, 16, Ui.BLUE));
+        in.setPadding(u.dp(12), u.dp(16), u.dp(12), u.dp(16));
+        in.setContentDescription("PIN");
+        u.root.addView(in, u.row(24));
+
+        TextView msg = u.text(u.root, "", 15, Ui.AMBER, 10);
+        msg.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);
+        u.primary(u.root, "Unlock", 10, () -> {
+            if (Lock.check(this, in.getText().toString())) {
+                sUnlocked = true;
+                in.setText("");
+                render();
+            } else {
+                in.setText("");
+                msg.setText("Wrong PIN. Try again.");
+            }
+        });
+        u.link(u.root, "Forgot PIN?", 8, this::forgotPin);
+        getWindow().setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_STATE_VISIBLE
+                | WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE);
+        in.requestFocus();
+    }
+
+    private void setPinDialog(boolean change) {
+        final EditText in = new EditText(this);
+        in.setInputType(InputType.TYPE_CLASS_NUMBER | InputType.TYPE_NUMBER_VARIATION_PASSWORD);
+        in.setHint("PIN (at least 4 digits)");
+        int pad = Math.round(20 * getResources().getDisplayMetrics().density);
+        LinearLayout box = new LinearLayout(this);
+        box.setPadding(pad, pad / 2, pad, 0);
+        box.addView(in);
+        new AlertDialog.Builder(this)
+                .setTitle(change ? "Change PIN" : "Set a PIN")
+                .setMessage("If you forget this PIN, the only way to reset it is to clear "
+                        + "Force Lock's data in Android settings, which also clears its other "
+                        + "settings. There is no other recovery.")
+                .setView(box)
+                .setNegativeButton("Cancel", null)
+                .setPositiveButton("Save", (d, w) -> {
+                    String p = in.getText().toString().trim();
+                    if (p.length() < 4) {
+                        toast("Use at least 4 digits");
+                    } else {
+                        Lock.setPin(this, p);
+                        sUnlocked = true;
+                        toast("App lock is on");
+                        render();
+                    }
+                })
+                .show();
+    }
+
+    private void removePin() {
+        new AlertDialog.Builder(this)
+                .setTitle("Turn off app lock?")
+                .setMessage("Force Lock will open without a PIN.")
+                .setNegativeButton("Cancel", null)
+                .setPositiveButton("Turn off", (d, w) -> { Lock.clear(this); render(); })
+                .show();
+    }
+
+    private void forgotPin() {
+        new AlertDialog.Builder(this)
+                .setTitle("Forgot your PIN?")
+                .setMessage("For your security there is no backdoor. To reset the PIN, open "
+                        + "Android Settings \u2192 Apps \u2192 Force Lock \u2192 Storage \u2192 Clear "
+                        + "data. This removes the PIN and Force Lock's other settings, so you set "
+                        + "it up again.")
+                .setPositiveButton("Open app settings", (d, w) -> open(
+                        new Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+                                Uri.parse("package:" + getPackageName()))))
+                .setNegativeButton("Close", null)
+                .show();
+    }
+
+    /** A status card with an action button shown only until the step is done. */
+    private void step(Ui u, String title, boolean done, String detail, String action, Runnable go) {
+        LinearLayout c = u.card(14);
+        u.bold(c, title, 17, done ? Ui.GREEN : Ui.INK, 0);
+        u.text(c, detail, 15, Ui.GREY, 4);
+        if (!done) u.primary(c, action, 10, go);
+    }
+
+    private void setProtect(boolean on) {
+        Prefs.setProtect(this, on);
+        if (on) ForwarderService.start(this); else ForwarderService.stop(this);
+        ui.post(this::render);
+    }
+
+    private ComponentName adminComponent() { return new ComponentName(this, AntiTheftAdmin.class); }
+    private DevicePolicyManager dpm() { return getSystemService(DevicePolicyManager.class); }
+    private boolean adminActive() {
+        DevicePolicyManager d = dpm();
+        return d != null && d.isAdminActive(adminComponent());
+    }
+
+    private void addAdmin() {
+        Intent i = new Intent(DevicePolicyManager.ACTION_ADD_DEVICE_ADMIN)
+                .putExtra(DevicePolicyManager.EXTRA_DEVICE_ADMIN, adminComponent())
+                .putExtra(DevicePolicyManager.EXTRA_ADD_EXPLANATION,
+                        "This stops someone from quietly uninstalling Force Lock. The app stays "
+                        + "visible with its own name. To uninstall it later, turn Device Admin "
+                        + "off here first.");
+        if (!open(i)) toast("Could not open Device Admin settings");
+    }
+
+    private void removeAdmin() {
+        new AlertDialog.Builder(this)
+                .setTitle("Turn off uninstall protection?")
+                .setMessage("Force Lock can then be uninstalled, and your notifications will stop "
+                        + "forwarding if this phone is lost.")
+                .setNegativeButton("Cancel", null)
+                .setPositiveButton("Turn off", (d, w) -> {
+                    try {
+                        DevicePolicyManager p = dpm();
+                        if (p != null) p.removeActiveAdmin(adminComponent());
+                    } catch (Exception ignored) { }
+                    render();
+                })
+                .show();
+    }
+
+    private boolean ignoringBattery() {
+        PowerManager pm = getSystemService(PowerManager.class);
+        return pm != null && pm.isIgnoringBatteryOptimizations(getPackageName());
+    }
+
+    @SuppressLint("BatteryLife")
+    private void askBattery() {
+        Intent i = new Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS,
+                Uri.parse("package:" + getPackageName()));
+        if (!open(i)) open(new Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS));
+    }
+
     private void planCard(Ui u) {
         LinearLayout plan = u.card(20);
-        if (Entitlement.subActive(this) || Entitlement.dayPassActive(this)) {
+        if (Entitlement.redeemed(this)) {
+            u.bold(plan, "Full version unlocked", 17, Ui.INK, 0);
+            u.text(plan, "Unlocked with a redeem code. No limit.", 15, Ui.GREY, 4);
+        } else if (Entitlement.subActive(this) || Entitlement.dayPassActive(this)) {
             u.bold(plan, "Premium is on", 17, Ui.INK, 0);
             u.text(plan, Entitlement.subActive(this) ? "Subscription active"
                     : "Day pass active", 15, Ui.GREY, 4);
@@ -489,7 +738,33 @@ public class MainActivity extends Activity {
             }
             if (Entitlement.isLocked(this)) u.primary(plan, "See plans", 12, this::openPlans);
             else u.secondary(plan, "See plans", 12, this::openPlans);
+            u.link(plan, "Redeem a code", 4, this::redeemDialog);
         }
+    }
+
+    /** Lets the user type an unlock code to turn on the full version for good. */
+    private void redeemDialog() {
+        final EditText in = new EditText(this);
+        in.setInputType(InputType.TYPE_CLASS_NUMBER);
+        in.setHint("Enter code");
+        int pad = Math.round(20 * getResources().getDisplayMetrics().density);
+        LinearLayout box = new LinearLayout(this);
+        box.setPadding(pad, pad / 2, pad, 0);
+        box.addView(in);
+        new AlertDialog.Builder(this)
+                .setTitle("Redeem a code")
+                .setMessage("Enter your unlock code to turn on the full version on this phone.")
+                .setView(box)
+                .setNegativeButton("Cancel", null)
+                .setPositiveButton("Redeem", (d, w) -> {
+                    if (Entitlement.tryRedeem(this, in.getText().toString())) {
+                        toast("Full version unlocked.");
+                        render();
+                    } else {
+                        toast("That code did not work.");
+                    }
+                })
+                .show();
     }
 
     private void sendTest(Ui u, Button b) {
@@ -614,7 +889,7 @@ public class MainActivity extends Activity {
 
     private void openAccess() {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
-            // Opens NotiBot's own switch, so there is no list to search.
+            // Opens Force Lock's own switch, so there is no list to search.
             if (open(new Intent(Settings.ACTION_NOTIFICATION_LISTENER_DETAIL_SETTINGS).putExtra(
                     Settings.EXTRA_NOTIFICATION_LISTENER_COMPONENT_NAME,
                     new ComponentName(this, NotiListenerService.class).flattenToString()))) return;
